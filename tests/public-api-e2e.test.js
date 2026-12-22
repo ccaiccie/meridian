@@ -132,6 +132,24 @@ test('routing summary: carriers, direct peering and concentration come from publ
   assert.equal(r.regions[0].group, 'Public Group');
 });
 
+test('routing paths: public targets only, placed only where the timing allows', async () => {
+  const { saveSettings } = require('../server/shared/settings');
+  const db = new (require('better-sqlite3'))(process.env.DATABASE_PATH);
+  const hop = (rdns, ms, hidden = false) => ({ ip: '198.51.100.9', rdns, rtts: [ms], asn: 4637, hidden });
+  const before = db.prepare('SELECT result_json FROM traceroute_cache WHERE target_id = ?').get(ids.pub).result_json;
+  const put = (v) => db.prepare('UPDATE traceroute_cache SET result_json = ? WHERE target_id = ?').run(v, ids.pub);
+  put(JSON.stringify([hop('gw.lon1.corp.internal.example', 1, true), hop('ae1.fra2.example.net', 3), hop('ae1.syd1.example.net', 25)]));
+  try {
+    saveSettings({ own_location: 'Auckland' });
+    const r = (await get('/api/v1/routing')).body;
+    assert.deepEqual(r.paths.map((p) => p.id).sort(), [ids.pub, ids.pub2].sort(), 'nothing private');
+    assert.equal(r.places[r.origin].name, 'Auckland');
+    assert.ok(r.places.some((p) => p.name === 'Sydney'));
+    assert.ok(!r.places.some((p) => p.name === 'Frankfurt'), 'not from Auckland in 3 ms');
+    assert.ok(!r.places.some((p) => p.name === 'London'), 'hidden internal routers give nothing away');
+  } finally { put(before); db.close(); saveSettings({}); }
+});
+
 test('routing: a configured own-AS is honoured, and a path that does not contain it is never mis-attributed', async () => {
   const { saveSettings } = require('../server/shared/settings');
   // Auto-detected AS55850: every public path contains it, so nothing is unattributed

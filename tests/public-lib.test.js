@@ -34,3 +34,13 @@ test('staleSeconds allows for how often targets are actually probed', async () =
   assert.equal(staleSeconds(groups(300, 600), now * 1000), 600);
   assert.equal(staleSeconds([{ targets: [{ interval_seconds: 60, last_checked: null }] }], now * 1000), null);
 });
+
+test('a card is not scaled to one delayed packet, but never cuts off the line', async () => {
+  const { cardCeiling } = await load();
+  const calm = Array.from({ length: 144 }, () => ({ mid: 12, max: 13 }));
+  assert.equal(cardCeiling(calm), null, 'nothing sticks out');
+  const top = cardCeiling([...calm, { mid: 12, max: 118 }]);
+  assert.ok(top >= 13 && top <= 25, `got ${top}`);
+  assert.ok(cardCeiling([...calm, { mid: 60, max: 118 }, { mid: 12, max: 400 }]) >= 60, 'a real rise stays in view');
+  assert.equal(cardCeiling([]), null);
+});

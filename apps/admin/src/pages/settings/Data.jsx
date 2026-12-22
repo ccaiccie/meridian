@@ -57,13 +57,15 @@ function TraceSettings({ toast }) {
   const [method, setMethod] = useState(null);
   const [confirmRuns, setConfirmRuns] = useState(null);
   const [ownAsn, setOwnAsn] = useState(null);
+  const [ownLocation, setOwnLocation] = useState(null);
   if (!settings.data) return <LoadError query={settings} what="traceroute settings" />;
   const m = method ?? settings.data.traceroute_method ?? 'auto';
   const c = confirmRuns ?? settings.data.route_confirm_runs ?? 2;
+  const location = ownLocation ?? (settings.data.own_location ?? '');
   const asn = ownAsn ?? (settings.data.own_asn ?? '');
   async function save(e) {
     e.preventDefault();
-    try { await mut.mutateAsync({ url: '/api/admin/settings', method: 'PUT', body: { traceroute_method: m, route_confirm_runs: Number(c), own_asn: String(asn).trim() === '' ? null : Number(String(asn).replace(/^AS/i, '')) } }); toast('Traceroute settings saved'); }
+    try { await mut.mutateAsync({ url: '/api/admin/settings', method: 'PUT', body: { traceroute_method: m, route_confirm_runs: Number(c), own_location: location.trim() || null, own_asn: String(asn).trim() === '' ? null : Number(String(asn).replace(/^AS/i, '')) } }); toast('Traceroute settings saved'); }
     catch (err) { toast(err.message, 'error'); }
   }
   return (
@@ -86,6 +88,10 @@ function TraceSettings({ toast }) {
       <Field style={{ maxWidth: 320 }} label={<>Your network's AS number <span style={{ fontWeight: 400 }}>— optional</span></>}>
         <input value={asn} onChange={(e) => setOwnAsn(e.target.value)} placeholder="e.g. 55850 (leave empty to detect)" inputMode="numeric" />
         <div className="muted help">The Routing page works out which carrier each path leaves through. It detects your AS from the traceroutes; set it here if your own routers don't answer traceroute (or you're behind a provider's NAT), otherwise your provider would be mistaken for you.</div>
+      </Field>
+      <Field style={{ maxWidth: 320 }} label={<>Where this server is <span style={{ fontWeight: 400 }}>— optional</span></>}>
+        <input value={location} onChange={(e) => setOwnLocation(e.target.value)} placeholder="e.g. Auckland, or -36.8, 174.8" maxLength={60} />
+        <div className="muted help">Where paths start on the Routing page's globe: a large city, or latitude and longitude. Left empty, it is the main city of your network's country. The point is visible on the public page.</div>
       </Field>
       <button type="submit" disabled={mut.isPending}>Save</button>
     </form>

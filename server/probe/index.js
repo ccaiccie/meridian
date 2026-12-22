@@ -12,6 +12,7 @@ const { rollup5Min, rollup1Hour, runRetention, backfillAggregates } = require('.
 const { runBackup } = require('../shared/backup');
 const { runTracerouteBackfill } = require('./traceroute-backfill');
 const { publicHost } = require('../shared/hosts');
+const { planStarts } = require('./schedule');
 const { getStatus } = require('../shared/constants');
 const { probePercentiles } = require('../shared/stats');
 const { loadSettings } = require('../shared/settings');
@@ -24,8 +25,8 @@ const logger = pino({
 });
 
 // Limits the number of probe processes/sockets running at the same time.
-// With 143 targets at 300s intervals and ~22s per probe, average concurrency
-// is ~10. Cap at 15 to prevent thundering-herd spikes on startup/reload.
+// Probes are spread evenly over their interval (schedule.js), so ~140 targets every 300s need
+// about 5 at a time. The cap is for the first minute after a start, when they are bunched up.
 class Semaphore {
   constructor(max) {
     this.max = max;
@@ -125,12 +126,15 @@ function stopEntry(entry) {
   clearTimeout(entry.timer);
 }
 
-function startEntry(entry, delayMs) {
+function startEntry(entry, { first, second }) {
   const intervalMs = entry.target.interval_seconds * 1000;
   entry.timer = setTimeout(() => {
     runProbe(entry);
-    entry.interval = setInterval(() => runProbe(entry), intervalMs);
-  }, delayMs);
+    entry.timer = setTimeout(() => {
+      runProbe(entry);
+      entry.interval = setInterval(() => runProbe(entry), intervalMs);
+    }, second - first);
+  }, first);
 }
 
 function loadAndScheduleTargets() {
@@ -180,16 +184,12 @@ function loadAndScheduleTargets() {
 
   if (toStart.length === 0) return;
 
-  // Spread first probes over (up to) a minute so a restart doesn't fire everything at
-  // once. Each target is spread within its OWN interval — previously the shortest
-  // interval of any target squeezed the whole fleet into that window.
+  const plan = planStarts(toStart);
   toStart.forEach((target, i) => {
-    const spreadMs = Math.min(60_000, target.interval_seconds * 1000);
-    const staggerMs = toStart.length > 1 ? Math.floor((spreadMs / toStart.length) * i) : 0;
     const entry = { target, timer: null, interval: null, running: false };
     activeProbes.set(target.id, entry);
-    startEntry(entry, staggerMs);
-    logger.info({ targetId: target.id, host: target.host, staggerMs }, 'Target scheduled');
+    startEntry(entry, plan[i]);
+    logger.info({ targetId: target.id, host: target.host, ...plan[i] }, 'Target scheduled');
   });
 
   if (brandNew.length > 0 && !startupPhase) {

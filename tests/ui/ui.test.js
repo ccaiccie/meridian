@@ -119,7 +119,7 @@ test('target page: chart overlays, AS path, route-change history and tools', asy
   await page.goto(P(`/target/${ids.t[0]}?range=24h`)); await page.waitForSelector('.recharts-area-area');
   await page.waitForSelector('.recharts-reference-line', { state: 'attached', timeout: 10000 }); // route-change marker (an SVG <g> has no box, so it is never "visible")
   assert.ok(await page.locator('.recharts-reference-area').count() >= 2, 'outage and maintenance shading');
-  assert.ok(await page.locator('.recharts-line').count() >= 2, 'average and 95th percentile lines');
+  assert.ok(await page.locator('.recharts-line').count() >= 2, 'median and 95th percentile lines');
   await page.waitForSelector('.aspath .aschip');
   assert.ok((await page.textContent('.aspath')).includes('AS4637'));
   await page.click('text=Traceroute'); await page.waitForSelector('table');
@@ -297,6 +297,46 @@ test('routing page: carriers, direct peering and per-region split', async (t) =>
   assert.ok(clipped <= 1, `the carrier table must fit its panel (columns were being pushed off the right edge: ${clipped}px overflow)`);
   assert.ok(await page.locator('.route-table th:nth-child(4)').isVisible(), 'the Targets column must be visible, not pushed off-screen');
   assert.ok(!body.includes('Private Lab'));
+  assert.deepEqual(page.errors, []);
+});
+
+test('routing page: globe, filters and path details', async (t) => {
+  if (!guard(t)) return;
+  // Its own target, gone again afterwards: a trace with router names, Auckland to Los Angeles through Sydney
+  const db = new (require('better-sqlite3'))(env.DATABASE_PATH);
+  db.pragma('foreign_keys = ON');
+  const far = Number(db.prepare("INSERT INTO targets (group_id, name, host, probe_type) VALUES (?, '[US/CA] Globe - Los Angeles', '192.0.2.77', 'icmp')").run(ids.g).lastInsertRowid);
+  t.after(() => { db.prepare('DELETE FROM targets WHERE id = ?').run(far); db.close(); });
+  const hop = (n, asn, rdns, ms) => ({ hop: n, ip: `198.51.100.${n}`, ips: [], rtts: [ms], hidden: false, timeout: false, rdns, asn });
+  db.prepare("INSERT INTO traceroute_cache (target_id, result_json, ran_at, as_path_json, method, complete) VALUES (?, ?, unixepoch(), ?, 'icmp', 1)").run(far,
+    JSON.stringify([hop(1, 55850, null, 1), hop(2, 4637, 'ae1.syd-core1.net.example.net', 25), hop(3, 15169, 'ae7.lax04.net.example.net', 140)]), JSON.stringify({ path: [55850, 4637, 15169] }));
+  db.prepare("INSERT OR IGNORE INTO asn_info (asn, name, cc, fetched_at) VALUES (55850, 'MERCURY - Mercury NZ Limited, NZ', 'NZ', unixepoch())").run();
+  const page = await newPage();
+  await page.goto(P('/routing')); await page.waitForSelector('.globe canvas');
+  const rows = () => page.locator('.path-item').count();
+  const all = await rows();
+  assert.ok(all >= 3);
+
+  await page.waitForFunction(() => { const c = document.querySelector('.globe canvas'); return c.width > 100 && c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data[3] > 0; });
+
+  await page.getByRole('button', { name: 'Direct', exact: true }).click();
+  assert.ok(await rows() < all, 'the type filter narrows the list');
+  assert.match(page.url(), /type=direct/, 'filters can be shared as a link');
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  assert.equal(await rows(), all);
+
+  await page.getByLabel('Search paths').fill('globe los');
+  assert.equal(await rows(), 1);
+  await page.locator('.path-item').click();
+  const detail = await page.textContent('.path-detail');
+  assert.match(detail, /Auckland.*Sydney.*Los Angeles/s, 'the cities on the way, in order');
+  assert.match(detail, /AS4637/);
+  assert.equal(await page.locator('.path-link').getAttribute('href'), `/target/${far}`);
+  await page.getByRole('button', { name: 'All paths' }).click();
+  assert.equal(await page.locator('.path-detail').count(), 0);
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false, 'fits a phone');
   assert.deepEqual(page.errors, []);
 });
 

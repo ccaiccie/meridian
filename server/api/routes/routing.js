@@ -2,9 +2,37 @@
 
 const { getDb } = require('../../db/db');
 const { PUBLIC_TARGET_SQL } = require('../../shared/visibility');
+const geo = require('../../shared/geo');
 const { loadSettings } = require('../../shared/settings');
 
 const short = (n) => (n || '').replace(/^.* - /, '').replace(/,\s*[A-Z]{2}$/, '').trim() || null;
+
+const best = (h) => { const v = (h.rtts || []).filter((x) => x != null); return v.length ? Math.min(...v) : null; };
+
+/** The cities a trace passes through, then the target itself. Anything that can't be placed is left out. */
+function locatePath(r, hops, origin, info) {
+  const via = [];
+  for (const h of hops) {
+    if (!h || h.hidden || h.timeout) continue;
+    const p = geo.locateHostname(h.rdns);
+    if (!p || !geo.reachable(origin, p, best(h))) continue;
+    if (via[via.length - 1]?.place !== p) via.push({ place: p, asn: h.asn ?? null });
+  }
+  if (via[0] && geo.distanceKm(origin, via[0].place) < 50) via.shift();
+
+  const possible = (p) => p && geo.reachable(origin, p, r.fastest);
+  const named = geo.locateName(r.name);
+  let dest = null;
+  if (named && possible(named.place)) dest = named;
+  // Not in its name: the last router we could place, if the trace got there, else the country it is registered in
+  else if (!named && r.complete && via.length) dest = { place: via[via.length - 1].place, exact: false };
+  else if (!named) {
+    const p = geo.countryPlace(info.get(r.path[r.path.length - 1])?.cc);
+    if (possible(p)) dest = { place: p, exact: false };
+  }
+  if (dest && via[via.length - 1]?.place === dest.place) via.pop();
+  return { via, dest };
+}
 
 /**
  * GET /api/v1/routing — how traffic leaves the network, derived from the latest traceroute of every
@@ -16,7 +44,9 @@ module.exports = async function routingRoutes(app) {
   app.get('/api/v1/routing', async () => {
     const db = getDb();
     const rows = db.prepare(
-      `SELECT t.id, t.name, g.name AS grp, c.as_path_json, c.complete,
+      `SELECT t.id, t.name, g.name AS grp, c.as_path_json, c.complete, c.result_json,
+              (SELECT MIN(a.latency_min) FROM probe_aggregates a
+               WHERE a.target_id = t.id AND a.resolution = '1hour' AND a.period_start >= unixepoch() - 86400) AS fastest,
               (SELECT AVG(a.latency_avg) FROM probe_aggregates a
                WHERE a.target_id = t.id AND a.resolution = '1hour' AND a.period_start >= unixepoch() - 86400) AS lat
        FROM traceroute_cache c
@@ -37,7 +67,8 @@ module.exports = async function routingRoutes(app) {
     // Our own AS: the configured one (Settings → Data), otherwise whatever almost every path starts
     // with. Detection is right when your own routers answer traceroute; if they don't (or you sit
     // behind a provider's CGNAT) the first AS seen is your provider, so it can be set explicitly.
-    const configured = loadSettings().own_asn || null;
+    const settings = loadSettings();
+    const configured = settings.own_asn || null;
     const first = new Map();
     for (const r of paths) first.set(r.path[0], (first.get(r.path[0]) || 0) + 1);
     const own = configured ?? [...first.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
@@ -67,6 +98,34 @@ module.exports = async function routingRoutes(app) {
       regions.set(r.grp, g);
     }
 
+    // Every path on its own, for the globe and the page's filters
+    const origin = geo.parseLocation(settings.own_location) || geo.countryPlace(info.get(own)?.cc);
+    const places = [];
+    const placeId = (p) => {
+      let i = places.findIndex((x) => x.lat === p.lat && x.lon === p.lon);
+      if (i === -1) i = places.push({ name: p.name, cc: p.cc, lat: p.lat, lon: p.lon }) - 1;
+      return i;
+    };
+    const originId = origin ? placeId(origin) : null;
+    const pathList = paths.map((r) => {
+      const i = r.path.indexOf(own);
+      const known = i !== -1 || !!configured;
+      const carrier = known ? r.path[i + 1] ?? null : null;
+      let hops = [];
+      try { hops = JSON.parse(r.result_json) || []; } catch { /* legacy */ }
+      const { via, dest } = origin ? locatePath(r, hops, origin, info) : { via: [], dest: null };
+      return {
+        id: r.id, name: r.name, group: r.grp, as_path: r.path, carrier,
+        type: !known ? 'unknown' : carrier == null ? 'internal' : carrier === r.path[r.path.length - 1] ? 'direct' : 'transit',
+        latency_ms: r.lat == null ? null : Math.round(r.lat * 10) / 10,
+        via: via.map((v) => ({ place: placeId(v.place), asn: v.asn })),
+        place: dest ? placeId(dest.place) : null,
+        place_exact: !!dest?.exact,
+      };
+    });
+    const names = {};
+    for (const r of paths) for (const a of r.path) if (!(a in names)) names[a] = nameOf(a);
+
     const external = paths.length - domestic;
     const list = [...carriers.values()].map((c) => ({
       asn: c.asn, name: nameOf(c.asn), cc: info.get(c.asn)?.cc ?? null,
@@ -84,6 +143,10 @@ module.exports = async function routingRoutes(app) {
       own_name: own != null ? nameOf(own) : null,
       traced: paths.length,
       domestic,
+      origin: originId,
+      places,
+      names,
+      paths: pathList,
       carriers: list,
       regions: [...regions.values()].map((g) => ({
         group: g.group, targets: g.targets,

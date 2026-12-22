@@ -228,7 +228,7 @@ export default function TargetDetail() {
           : !results.data ? <div className="chart-empty" style={{ height: 200 }}>Couldn't load the results for this time range</div>
           : <LatencyChart data={results.data.data} probeType={t.probe_type} range={range} events={events.data} scaleMode={scaleMode} zoom={zoom} onZoom={setZoom} />}
         <div className="chart-legend">
-          <span><i className="lg line" />Average</span>
+          <span><i className="lg line" />{results.data?.data?.some((d) => d.latency_p50 != null) ? 'Median' : 'Average'}</span>
           {t.probe_type !== 'dns' && <><span><i className="lg band" />Min–max</span><span><i className="lg dash" />95th percentile</span><span><i className="lg loss" />Packet loss</span></>}
           {events.data?.incidents?.length > 0 && <span><i className="lg out" />Outage</span>}
           {events.data?.maintenance?.length > 0 && <span><i className="lg maint" />Maintenance</span>}
