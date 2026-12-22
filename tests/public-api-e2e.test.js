@@ -44,6 +44,18 @@ test.before(async () => {
   db.prepare("INSERT INTO asn_info (asn, name, cc, fetched_at) VALUES (4637, 'ASN-TELSTRA - Telstra Global, HK', 'HK', ?)").run(now);
   db.prepare('INSERT INTO traceroute_history (target_id, result_json, ran_at, as_path_json) VALUES (?, ?, ?, ?)').run(ids.pub, '[]', now - 5000, JSON.stringify({ path: [9500, 15169] }));
   db.prepare('INSERT INTO traceroute_history (target_id, result_json, ran_at, as_path_json) VALUES (?, ?, ?, ?)').run(ids.pub, '[]', now - 1000, JSON.stringify({ path: [9500, 3356, 15169] }));
+  // Things that must be hidden or cleaned: a disabled target, URL credentials, private router addresses, raw errors
+  ids.disabled = Number(tgt(ids.pubG, 'Switched Off', '10.8.8.8', 1));
+  db.prepare('UPDATE targets SET enabled = 0 WHERE id = ?').run(ids.disabled);
+  db.prepare('INSERT INTO incidents (target_id, started_at, ended_at) VALUES (?, ?, ?)').run(ids.disabled, now - 7200, now - 3600);
+  ids.urlG = Number(grp('Url Group', 1));
+  ids.url = Number(db.prepare("INSERT INTO targets (group_id, name, host, probe_type) VALUES (?, 'Url', 'https://user:s3cret@h.example/x', 'http')").run(ids.urlG).lastInsertRowid);
+  db.prepare("INSERT INTO probe_results (target_id, timestamp, packet_loss, error) VALUES (?, ?, 100, 'lookup failed at 10.0.0.53')").run(ids.url, now);
+  const hop = JSON.stringify([require('../server/probe/traceroute').parseLine(' 1  192.168.7.1  0.5 ms  0.4 ms  0.4 ms')]);
+  db.prepare('INSERT INTO traceroute_cache (target_id, result_json, ran_at) VALUES (?, ?, ?)').run(ids.url, hop, now);
+  db.prepare('INSERT INTO traceroute_history (target_id, result_json, ran_at) VALUES (?, ?, ?)').run(ids.url, hop, now);
+  const agg = db.prepare("INSERT INTO probe_aggregates (target_id, period_start, resolution, latency_avg, sample_count) VALUES (?, ?, '5min', ?, 5)");
+  agg.run(ids.pub, now - 600, 10); agg.run(ids.hiddenT, now - 600, 1000);
   db.close?.();
 
   fs.mkdirSync(path.join(root, 'apps/public/dist'), { recursive: true });
@@ -64,10 +76,11 @@ test('security headers: scripts are same-origin only; unsafe-inline is never all
 
 test('groups, summary and sidebar data only include public targets', async () => {
   const g = (await get('/api/v1/groups')).body;
-  assert.deepEqual(g.map((x) => x.name), ['Public Group']);
+  assert.deepEqual(g.map((x) => x.name), ['Public Group', 'Url Group']);
   assert.deepEqual(g[0].targets.map((t) => t.name).sort(), ['Second Visible', 'Visible']);
   const s = (await get('/api/v1/summary')).body;
-  assert.equal(s.total, 2, 'private targets are not counted');
+  assert.equal(s.total, 3, 'private and disabled targets are not counted');
+  assert.deepEqual(s.sparkline.map((p) => p.latency_avg), [10], 'private latency is not averaged in');
   assert.deepEqual(s.maintenance_windows.map((w) => w.name), ['Visible work'], 'a window on a private group is not announced');
   assert.ok(!JSON.stringify(s).includes('tailnet') && !JSON.stringify(s).includes('Tailnet'));
 });
@@ -151,4 +164,27 @@ test('events endpoint: outage, maintenance window and route change inside the ra
   assert.equal(ev.route_changes.length, 1, 'the first record is the baseline, not a change');
   assert.deepEqual(ev.route_changes[0].path, [9500, 3356, 15169]);
   assert.equal((await get(`/api/v1/targets/${ids.pub}/events?range=nope`)).status, 400);
+});
+
+test('disabled targets are not published; an embedded badge still says paused without naming the target', async () => {
+  for (const u of ['', '/results?range=1h', '/uptime', '/traceroute', '/traceroute/history', '/availability', '/events?range=24h']) {
+    assert.equal((await get(`/api/v1/targets/${ids.disabled}${u}`)).status, 404, u);
+  }
+  assert.deepEqual((await get(`/api/v1/targets/${ids.disabled}/incidents`)).body.incidents, []);
+  const badge = await get(`/badge/${ids.disabled}.svg`);
+  assert.equal(badge.status, 200);
+  const svg = typeof badge.body === 'string' ? badge.body : JSON.stringify(badge.body);
+  assert.ok(svg.includes('paused') && !svg.includes('Switched Off'));
+});
+
+test('URL credentials, private hop addresses and raw probe errors never reach the public API', async () => {
+  const all = [];
+  for (const u of ['/api/v1/groups', ...['', '/results?range=1h', '/traceroute', '/traceroute/history'].map((x) => `/api/v1/targets/${ids.url}${x}`)]) {
+    const r = await get(u);
+    assert.equal(r.status, 200, u);
+    all.push(JSON.stringify(r.body));
+  }
+  const text = all.join();
+  assert.ok(text.includes('https://h.example/x'));
+  for (const secret of ['s3cret', '192.168.7.1', '10.0.0.53']) assert.ok(!text.includes(secret), secret);
 });

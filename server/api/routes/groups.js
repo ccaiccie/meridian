@@ -3,6 +3,7 @@
 const { getDb } = require('../../db/db');
 const { getStatus } = require('../../shared/constants');
 const { getTargetStates } = require('../../shared/status');
+const { publicHost } = require('../../shared/hosts');
 const { publicGroup } = require('../../shared/visibility');
 const { buildResultsQuery } = require('../../shared/results');
 const { ResultsRangeSchema } = require('../../shared/schemas');
@@ -58,7 +59,7 @@ module.exports = async function groupRoutes(app) {
       const entry = {
         id: t.id,
         name: t.name,
-        host: t.host,
+        host: publicHost(t),
         probe_type: t.probe_type,
         interval_seconds: t.interval_seconds,
         status,

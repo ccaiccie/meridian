@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const { getDb, dbPath } = require('../../db/db');
 const { getTargetStates } = require('../../shared/status');
+const { publicHost } = require('../../shared/hosts');
 const { activeWindows } = require('../../shared/maintenance');
 
 // Prometheus text exposition (v0.0.4). Enabled by setting METRICS_TOKEN in .env, then:
@@ -40,7 +41,7 @@ function render() {
     if (value === null || value === undefined || Number.isNaN(value)) return;
     out.push(`${name}${lab ? labels(lab) : ''} ${value}`);
   };
-  const base = (s) => ({ target_id: s.id, target: s.name, host: s.host, group: s.group_name, probe_type: s.probe_type });
+  const base = (s) => ({ target_id: s.id, target: s.name, host: publicHost(s), group: s.group_name, probe_type: s.probe_type });
 
   family('meridian_target_up', '1 if the target is not DOWN according to its latest probe');
   for (const s of states) if (s.status !== 'UNKNOWN') sample('meridian_target_up', base(s), s.status === 'DOWN' ? 0 : 1);

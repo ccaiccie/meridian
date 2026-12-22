@@ -291,3 +291,48 @@ test('the bundled NZ RSP example file is a valid import and creates the expected
   const again = await alice.post('/api/admin/config/import', file);
   assert.equal(again.body.imported.targets, 0, 'importing twice adds nothing');
 });
+
+test('a percent-encoded path cannot skip the CSRF check or the audit log', async () => {
+  const c = client();
+  assert.equal((await login(c, 'bob', 'bobs-new-password-1')).status, 200);
+  const cookie = Object.entries(c.jar).map(([k, v]) => `${k}=${v}`).join('; ');
+  const res = await fetch(`${BASE}/%61pi/admin/groups`, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: '{"name":"encoded"}' });
+  assert.equal(res.status, 403);
+  assert.equal((await c.post('/%61pi/admin/groups', { name: 'encoded-with-token' })).status, 200);
+  assert.equal((await c.get('/api/admin/audit?limit=1')).body[0].action, 'POST /groups');
+});
+
+test('a target cannot be moved or bulk-added to a group that does not exist', async () => {
+  const c = client();
+  await login(c, 'bob', 'bobs-new-password-1');
+  const t = { group_id: 999999, name: 'x', host: '1.1.1.1', probe_type: 'icmp' };
+  assert.equal((await c.put('/api/admin/targets/1', t)).status, 400);
+  assert.equal((await c.post('/api/admin/targets/bulk', { targets: [t] })).status, 400);
+});
+
+test('sliding never extends a session beyond its maximum age', async () => {
+  const c = client();
+  await login(c, 'bob', 'bobs-new-password-1');
+  assert.equal((await c.get('/api/admin/auth/me')).status, 200);
+  const hash = require('node:crypto').createHash('sha256').update(c.jar.session_token).digest('hex');
+  const { changes } = require('../server/db/db').getDb().prepare('UPDATE admin_sessions SET created_at = unixepoch() - 8 * 86400 WHERE token_hash = ?').run(hash);
+  assert.equal(changes, 1);
+  assert.equal((await c.get('/api/admin/auth/me')).status, 401);
+});
+
+// Keep these two last: they use up the failed-attempt budget for bob and for this IP
+test('password guesses against 2FA setup are limited', async () => {
+  const c = client();
+  await login(c, 'bob', 'bobs-new-password-1');
+  const codes = [];
+  for (let i = 0; i < 9; i++) codes.push((await c.post('/api/admin/auth/2fa/setup', { password: 'wrong' })).status);
+  assert.deepEqual(codes, [...Array(8).fill(403), 429]);
+});
+
+test('a parallel burst of logins gets no more guesses than a sequential one', async () => {
+  const c = client();
+  await c.get('/api/admin/auth/me');
+  const rs = await Promise.all(Array.from({ length: 30 }, () => c.call('POST', '/api/admin/auth/login', { username: 'burst', password: 'wrong' })));
+  assert.ok(rs.filter((r) => r.status === 401).length <= 8);
+  assert.ok(rs.some((r) => r.status === 429));
+});

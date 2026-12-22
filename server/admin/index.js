@@ -21,6 +21,10 @@ const app = fastify({
 
 app.decorateRequest('session', null);
 
+// The matched route pattern, not the raw URL: the router percent-decodes paths, so "/%61pi/admin/…"
+// reaches an admin route while req.url doesn't start with "/api/admin/".
+const routeOf = (req) => (req.routeOptions && req.routeOptions.url) || req.url.split('?')[0];
+
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 async function start() {
@@ -71,8 +75,9 @@ async function start() {
 
   // CSRF enforcement for state-changing admin API routes
   app.addHook('preHandler', async (req, reply) => {
-    const isAdminApi = req.url.startsWith('/api/admin/');
-    const isLoginRoute = req.url === '/api/admin/auth/login' || req.url === '/api/admin/auth/login/2fa';
+    const route = routeOf(req);
+    const isAdminApi = route.startsWith('/api/admin/');
+    const isLoginRoute = route === '/api/admin/auth/login' || route === '/api/admin/auth/login/2fa';
     if (isAdminApi && MUTATING.has(req.method.toUpperCase()) && !isLoginRoute && !validateCsrf(req)) {
       return reply.status(403).send({ error: 'Invalid CSRF token' });
     }
@@ -82,8 +87,8 @@ async function start() {
   // Bodies are deliberately NOT logged (they can contain passwords and webhook secrets).
   // Auth routes record their own, more specific entries.
   app.addHook('onResponse', async (req, reply) => {
-    if (!MUTATING.has(req.method) || !req.url.startsWith('/api/admin/') || reply.statusCode >= 400) return;
-    const route = (req.routeOptions && req.routeOptions.url) || req.url.split('?')[0];
+    const route = routeOf(req);
+    if (!MUTATING.has(req.method) || !route.startsWith('/api/admin/') || reply.statusCode >= 400) return;
     if (route.startsWith('/api/admin/auth/')) return;
     const params = req.params && Object.keys(req.params).length ? req.params : null;
     audit(req, `${req.method} ${route.replace('/api/admin', '')}`, params);

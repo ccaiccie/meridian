@@ -28,3 +28,16 @@ test('notification URL validation', () => {
   assert.equal(h.validateChannelUrl('telegram', 'tgram://123:abc/456'), null);
   assert.ok(h.validateChannelUrl('telegram', 'https://x'));
 });
+
+test('link-local and metadata addresses are refused in every spelling', () => {
+  for (const host of ['169.254.169.254', '[::ffff:169.254.169.254]', '2852039166', '[fe90::1]', '[fd00:ec2::254]', '0.0.0.0', '[::]', 'metadata.google.internal.']) {
+    assert.ok(h.validateChannelUrl('webhook', `http://${host}/x`), host);
+  }
+  for (const host of ['10.0.0.5', '127.0.0.1', '[fd12::1]', 'example.com']) assert.equal(h.validateChannelUrl('webhook', `http://${host}/x`), null, host);
+});
+
+test('publicHost strips only the credentials of HTTP targets', () => {
+  assert.equal(h.publicHost({ probe_type: 'http', host: 'https://u:p@example.com:8443/a?b=c' }), 'https://example.com:8443/a?b=c');
+  assert.equal(h.publicHost({ probe_type: 'http', host: 'https://example.com' }), 'https://example.com');
+  assert.equal(h.publicHost({ probe_type: 'tcp', host: 'example.com:22' }), 'example.com:22');
+});

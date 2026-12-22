@@ -3,11 +3,15 @@
 const { getDb } = require('../../db/db');
 const { getStatus } = require('../../shared/constants');
 const { getTargetStates } = require('../../shared/status');
-const { publicTarget } = require('../../shared/visibility');
+const { publicTarget, publicHops, PUBLIC_TARGET_SQL } = require('../../shared/visibility');
+const { publicHost } = require('../../shared/hosts');
 const maintenance = require('../../shared/maintenance');
 const { ResultsRangeSchema } = require('../../shared/schemas');
 const { buildResultsQuery } = require('../../shared/results');
 const { AGG_FAIL } = require('../../shared/sql');
+
+// Raw resolver/ping errors can name internal resolvers and addresses (incidents.js hides them too)
+const hideError = (r) => (r && r.error ? { ...r, error: 'Probe failed' } : r);
 
 module.exports = async function targetRoutes(app) {
   // GET /api/v1/targets/:id
@@ -17,7 +21,8 @@ module.exports = async function targetRoutes(app) {
 
     const db = getDb();
     const target = db.prepare(
-      'SELECT t.id, t.group_id, t.name, t.host, t.probe_type, t.interval_seconds, t.packet_count, t.enabled, t.notes, t.created_at FROM targets t JOIN groups g ON g.id = t.group_id WHERE t.id = ? AND t.is_public = 1 AND g.is_public = 1'
+      `SELECT t.id, t.group_id, t.name, t.host, t.probe_type, t.interval_seconds, t.packet_count, t.enabled, t.notes, t.created_at
+       FROM targets t JOIN groups g ON g.id = t.group_id WHERE t.id = ? AND ${PUBLIC_TARGET_SQL}`
     ).get(id);
 
     if (!target) return reply.status(404).send({ error: 'Not found' });
@@ -30,10 +35,11 @@ module.exports = async function targetRoutes(app) {
 
     return {
       ...target,
+      host: publicHost(target),
       status: latest
         ? getStatus(latest.packet_loss, latest.dns_success, target.probe_type, !!latest.error)
         : 'UNKNOWN',
-      latest,
+      latest: hideError(latest),
       in_maintenance: overlay?.in_maintenance ?? false,
       maintenance_ends_at: overlay?.maintenance_ends_at ?? null,
       maintenance_name: overlay?.maintenance_name ?? null,
@@ -55,7 +61,7 @@ module.exports = async function targetRoutes(app) {
       return reply.status(404).send({ error: 'Not found' });
     }
 
-    return { range: rangeResult.data, data: buildResultsQuery(db, id, rangeResult.data) };
+    return { range: rangeResult.data, data: buildResultsQuery(db, id, rangeResult.data).map(hideError) };
   });
 
   // GET /api/v1/targets/:id/uptime
@@ -168,7 +174,7 @@ module.exports = async function targetRoutes(app) {
 
     let as_path = [];
     try { as_path = JSON.parse(cached.as_path_json || 'null')?.path ?? []; } catch { /* legacy */ }
-    return { ran_at: cached.ran_at, hops: JSON.parse(cached.result_json), as_path, method: cached.method, complete: !!cached.complete };
+    return { ran_at: cached.ran_at, hops: publicHops(JSON.parse(cached.result_json)), as_path, method: cached.method, complete: !!cached.complete };
   });
 
   // GET /api/v1/targets/:id/traceroute/history — path-change history (probe worker writes this)
@@ -195,7 +201,7 @@ module.exports = async function targetRoutes(app) {
       history: rows.map((r) => {
         let as_path = [];
         try { as_path = JSON.parse(r.as_path_json || 'null')?.path ?? []; } catch { /* legacy */ }
-        return { id: r.id, ran_at: r.ran_at, hops: JSON.parse(r.result_json), as_path };
+        return { id: r.id, ran_at: r.ran_at, hops: publicHops(JSON.parse(r.result_json)), as_path };
       }),
     };
   });

@@ -69,6 +69,7 @@ module.exports = async function targetRoutes(app) {
     const db = getDb();
     const existing = db.prepare('SELECT id FROM targets WHERE id = ?').get(id);
     if (!existing) return reply.status(404).send({ error: 'Not found' });
+    if (!db.prepare('SELECT 1 FROM groups WHERE id = ?').get(d.group_id)) return reply.status(400).send({ error: 'Group not found' });
 
     db.prepare(
       `UPDATE targets SET group_id=?, name=?, host=?, probe_type=?, interval_seconds=?,
@@ -129,6 +130,8 @@ module.exports = async function targetRoutes(app) {
     if (!result.success) return reply.status(400).send({ error: result.error.issues[0]?.message ? `${result.error.issues[0].path.join('.') || 'request'}: ${result.error.issues[0].message}` : 'Invalid request' });
 
     const db = getDb();
+    const groupIds = new Set(db.prepare('SELECT id FROM groups').all().map((g) => g.id));
+    if (result.data.targets.some((t) => !groupIds.has(t.group_id))) return reply.status(400).send({ error: 'Group not found' });
     const insert = db.prepare(
       `INSERT INTO targets (group_id, name, host, probe_type, interval_seconds, packet_count, enabled, notes, is_public)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`

@@ -4,6 +4,7 @@ const { getDb } = require('../../db/db');
 const { loadSettings } = require('../../shared/settings');
 const { getTargetStates } = require('../../shared/status');
 const { activeWindows } = require('../../shared/maintenance');
+const { publicTarget, publicGroup, PUBLIC_TARGET_SQL } = require('../../shared/visibility');
 
 function loadBanner() {
   const s = loadSettings();
@@ -29,16 +30,18 @@ module.exports = async function summaryRoutes(app) {
     }
 
     const sparkline = db.prepare(
-      `SELECT period_start AS timestamp, AVG(latency_avg) AS latency_avg
-       FROM probe_aggregates
-       WHERE resolution = '5min' AND period_start >= ?
-       GROUP BY period_start
-       ORDER BY period_start ASC`
+      `SELECT a.period_start AS timestamp, AVG(a.latency_avg) AS latency_avg
+       FROM probe_aggregates a
+       JOIN targets t ON t.id = a.target_id
+       JOIN groups g ON g.id = t.group_id
+       WHERE a.resolution = '5min' AND a.period_start >= ? AND ${PUBLIC_TARGET_SQL}
+       GROUP BY a.period_start
+       ORDER BY a.period_start ASC`
     ).all(now - 86400);
 
     // A window scoped to a private group/target must not leak that group's name
-    const hidden = (w) => (w.scope === 'group' && !db.prepare('SELECT 1 FROM groups WHERE id = ? AND is_public = 1').get(w.scope_id))
-      || (w.scope === 'target' && !db.prepare('SELECT 1 FROM targets t JOIN groups g ON g.id = t.group_id WHERE t.id = ? AND t.is_public = 1 AND g.is_public = 1').get(w.scope_id));
+    const hidden = (w) => (w.scope === 'group' && !publicGroup(db, w.scope_id))
+      || (w.scope === 'target' && !publicTarget(db, w.scope_id));
     const windows = activeWindows(db, now).filter((w) => !hidden(w)).map((w) => ({
       name: w.name,
       scope: w.scope,

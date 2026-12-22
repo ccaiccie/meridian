@@ -2,8 +2,10 @@
 
 const https = require('https');
 const http = require('http');
+const dns = require('dns');
 const { getDb } = require('../db/db');
 const { loadSettings } = require('../shared/settings');
+const { isBlockedAddress } = require('../shared/hosts');
 
 function fmtDuration(seconds) {
   const s = Math.max(0, Math.round(seconds || 0));
@@ -57,10 +59,23 @@ class HttpError extends Error {
   constructor(status, host) { super(`HTTP ${status} from ${host}`); this.status = status; }
 }
 
+// validateChannelUrl only sees the name; check what it resolves to at the moment of connecting
+function safeLookup(hostname, options, cb) {
+  dns.lookup(hostname, options, (err, address, family) => {
+    if (err) return cb(err);
+    const list = Array.isArray(address) ? address.map((a) => a.address) : [address];
+    if (list.some(isBlockedAddress)) return cb(new Error(`${hostname} resolves to an address that is not allowed`));
+    cb(null, address, family);
+  });
+}
+
 function requestOnce(url, { method = 'POST', body, headers = {}, form = false }) {
   return new Promise((resolve, reject) => {
     let parsed;
     try { parsed = new URL(url); } catch { return reject(new Error('Invalid URL')); }
+
+    const hostname = parsed.hostname.replace(/^\[|\]$/g, '');
+    if (isBlockedAddress(hostname)) return reject(new Error('That address is not allowed as a notification target'));
 
     const data = body == null ? null : form ? new URLSearchParams(body).toString() : JSON.stringify(body);
     const isHttps = parsed.protocol === 'https:';
@@ -72,7 +87,8 @@ function requestOnce(url, { method = 'POST', body, headers = {}, form = false })
     if (parsed.username) hdrs.Authorization = hdrs.Authorization || `Basic ${Buffer.from(`${decodeURIComponent(parsed.username)}:${decodeURIComponent(parsed.password)}`).toString('base64')}`;
 
     const req = (isHttps ? https : http).request({
-      hostname: parsed.hostname,
+      hostname,
+      lookup: safeLookup,
       port: parsed.port || (isHttps ? 443 : 80),
       path: parsed.pathname + (parsed.search || ''),
       method,

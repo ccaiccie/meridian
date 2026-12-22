@@ -11,10 +11,10 @@
  * Needs the database to be migrated (npm run migrate) and outbound DNS for the ASN lookups.
  */
 
-const fs = require('fs');
 require('dotenv').config({ quiet: true });
 const { getDb, closeDb, dbPath } = require('../server/db/db');
 const { lookupAsns } = require('../server/probe/asn');
+const { snapshotDb } = require('../server/shared/private-file');
 const { asPath, routeChanged } = require('../server/probe/route');
 
 const dryRun = process.argv.includes('--dry-run');
@@ -63,8 +63,7 @@ const dryRun = process.argv.includes('--dry-run');
   if (dryRun) { console.log('Dry run — nothing changed.'); closeDb(); return; }
 
   const backup = `${dbPath}.pre-compact-${Date.now()}`;
-  db.exec(`VACUUM INTO '${backup.replace(/'/g, "''")}'`);
-  fs.chmodSync(backup, 0o600);
+  snapshotDb(db, backup);
   console.log(`Backup written: ${backup}`);
 
   const del = db.prepare('DELETE FROM traceroute_history WHERE id = ?');

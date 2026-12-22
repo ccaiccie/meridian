@@ -139,8 +139,9 @@ pm2 startup   # follow the printed command to enable auto-start
 
 ```bash
 # Install cloudflared
-curl -L https://pkg.cloudflare.com/cloudflare-main.gpg | sudo apt-key add -
-echo "deb https://pkg.cloudflare.com/cloudflared $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflared.list
+sudo mkdir -p --mode=0755 /usr/share/keyrings
+curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflared.list
 sudo apt update && sudo apt install cloudflared
 
 # Authenticate
@@ -165,11 +166,12 @@ The public server already binds to `127.0.0.1` only, so it is not reachable with
 ```bash
 # The public API is on 127.0.0.1 — no firewall rule needed, it is not reachable externally.
 
-# Block admin port from public internet
-sudo ufw deny 3002
-
-# If using Tailscale, allow admin port from Tailscale subnet only
+# If using Tailscale, allow admin port from Tailscale subnet only.
+# This must come first: ufw applies the first rule that matches.
 sudo ufw allow from 100.64.0.0/10 to any port 3002
+
+# Block admin port for everyone else
+sudo ufw deny 3002
 
 sudo ufw enable
 ```
@@ -397,7 +399,7 @@ GitHub Actions runs lint, the tests on Node 22 and 24, both builds and the brows
 See also [SECURITY.md](SECURITY.md) for a deployment hardening checklist and how to report vulnerabilities.
 
 
-- Sessions: 32-byte random token, stored as SHA-256 hash, httpOnly cookie, 24h sliding expiry
+- Sessions: 32-byte random token, stored as SHA-256 hash, httpOnly cookie, 24h sliding expiry, 7 days at most
 - CSRF: double-submit cookie (`X-CSRF-Token` header + `csrf_token` cookie)
 - Passwords: bcrypt cost factor 12, minimum 10 characters; changing your own requires the current one
 - Admin login: failed attempts are limited per IP (10) and per username (8) per 15 minutes; unknown users and wrong passwords are indistinguishable (including timing)

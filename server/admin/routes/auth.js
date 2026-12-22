@@ -25,6 +25,11 @@ function limited(reply, ...checks) {
   return true;
 }
 
+// Count an attempt BEFORE the (slow, async) password check and take it back if it succeeds. Counting
+// only afterwards let a burst of parallel requests all pass the check before any failure was recorded.
+const reserve = (...checks) => checks.forEach((c) => c.limiter.fail(c.key));
+const release = (...checks) => checks.forEach((c) => c.limiter.undo(c.key));
+
 function setSessionCookie(req, reply, token) {
   reply.setCookie('session_token', token, {
     httpOnly: true,
@@ -91,12 +96,14 @@ module.exports = async function authRoutes(app) {
     const usr = { limiter: userLimiter, key: username.toLowerCase() };
     if (limited(reply, ip, usr)) return;
 
+    reserve(ip, usr);
     const user = await verifyPassword(username, password);
     if (!user) {
-      ipLimiter.fail(ip.key); userLimiter.fail(usr.key);
       audit({ ip: req.ip }, 'login_failed', { username });
       return reply.status(401).send({ error: 'Invalid credentials' });
     }
+
+    release(ip, usr);
 
     if (user.totp_enabled) {
       // Password is right, but no session until the second factor checks out
@@ -170,11 +177,12 @@ module.exports = async function authRoutes(app) {
 
     const user = getUser(req.session.userId);
     // 403 not 401: the UI treats 401 as "session expired" and bounces to the login page
+    reserve(key);
     if (!(await bcrypt.compare(current_password, user.password_hash))) {
-      userLimiter.fail(key.key);
       audit(req, 'password_change_failed', null);
       return reply.status(403).send({ error: 'Current password is incorrect' });
     }
+    release(key);
     if (new_password === current_password) return reply.status(400).send({ error: 'New password must be different' });
     if (new_password.toLowerCase() === user.username.toLowerCase()) return reply.status(400).send({ error: 'Password must not be the same as the username' });
 
@@ -204,7 +212,11 @@ module.exports = async function authRoutes(app) {
     if (typeof password !== 'string') return reply.status(400).send({ error: 'Password required' });
     const user = getUser(req.session.userId);
     if (user.totp_enabled) return reply.status(409).send({ error: 'Two-factor authentication is already enabled' });
+    const key = { limiter: userLimiter, key: user.username.toLowerCase() };
+    if (limited(reply, key)) return;
+    reserve(key);
     if (!(await bcrypt.compare(password, user.password_hash))) return reply.status(403).send({ error: 'Password is incorrect' });
+    release(key);
 
     let encrypted;
     const secret = totp.generateSecret();
@@ -248,13 +260,14 @@ module.exports = async function authRoutes(app) {
     const user = getUser(req.session.userId);
     const key = { limiter: userLimiter, key: req.session.username.toLowerCase() };
     if (limited(reply, key)) return null;
+    reserve(key);
     const pwOk = await bcrypt.compare(parsed.data.password, user.password_hash);
     const how = pwOk ? checkSecondFactor(user, parsed.data.code) : null;
     if (!pwOk || !how) {
-      userLimiter.fail(key.key);
       reply.status(403).send({ error: pwOk ? 'Code is incorrect' : 'Password is incorrect' });
       return null;
     }
+    release(key);
     return user;
   }
 

@@ -5,6 +5,7 @@ const bcrypt = require('bcrypt');
 const { getDb } = require('../db/db');
 
 const SESSION_DURATION = 24 * 60 * 60; // 24h in seconds
+const MAX_SESSION_AGE = 7 * 24 * 60 * 60; // sliding never extends a session past this, so a stolen token dies
 const SLIDE_AFTER = 5 * 60;            // only extend a session's expiry every 5 min, not on every request
 
 // Compared against when a username does not exist, so "unknown user" and "wrong
@@ -40,8 +41,8 @@ function validateSession(token) {
     `SELECT s.id, s.user_id, s.expires_at, u.username
      FROM admin_sessions s
      JOIN admin_users u ON u.id = s.user_id
-     WHERE s.token_hash = ? AND s.expires_at > ?`
-  ).get(hashToken(token), now);
+     WHERE s.token_hash = ? AND s.expires_at > ? AND s.created_at > ?`
+  ).get(hashToken(token), now, now - MAX_SESSION_AGE);
 
   if (!session) return null;
 

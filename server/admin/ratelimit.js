@@ -34,6 +34,11 @@ function createLimiter({ max, windowMs }) {
       const rec = live(key);
       if (rec) rec.count++; else hits.set(key, { count: 1, start: Date.now() });
     },
+    /** Take back one fail(): for an attempt counted before an async check that then succeeded */
+    undo(key) {
+      const rec = live(key);
+      if (rec && --rec.count <= 0) hits.delete(key);
+    },
     reset(key) { hits.delete(key); },
     size: () => hits.size,
   };

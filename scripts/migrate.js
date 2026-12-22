@@ -6,12 +6,16 @@ const path = require('path');
 require('dotenv').config({ quiet: true });
 
 const { getDb, closeDb, dbPath } = require('../server/db/db');
+const { snapshotDb, denyOthers } = require('../server/shared/private-file');
 const { LATEST_VERSION, currentVersion, runMigrations } = require('../server/db/migrations');
 
 const schemaSql = fs.readFileSync(path.join(__dirname, '../server/db/schema.sql'), 'utf8');
 
 function run() {
   const db = getDb();
+
+  // Databases created by older versions were readable by every local user
+  for (const f of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) denyOthers(f);
 
   // Create anything that does not exist yet (every statement is IF NOT EXISTS)
   db.exec(schemaSql);
@@ -20,8 +24,7 @@ function run() {
   if (before < LATEST_VERSION && fs.existsSync(dbPath) && db.prepare('SELECT COUNT(*) AS n FROM groups').get().n > 0) {
     // Snapshot before changing an existing database. VACUUM INTO is safe on a live WAL db.
     const backup = `${dbPath}.pre-migrate-v${before}-${Date.now()}`;
-    db.exec(`VACUUM INTO '${backup.replace(/'/g, "''")}'`);
-    fs.chmodSync(backup, 0o600); // contains password hashes
+    snapshotDb(db, backup);
     console.log(`Backup written: ${backup}`);
   }
 

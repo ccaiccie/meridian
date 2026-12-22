@@ -15,8 +15,7 @@ const PRIVATE_RANGES = [
 const PRIVATE_IPV6_RANGES = [
   /^::1$/,           // loopback
   /^fe80:/i,         // link-local
-  /^fc00:/i,         // unique local
-  /^fd/i,            // unique local
+  /^f[cd]/i,         // unique local (fc00::/7)
 ];
 
 function isPrivate(ip) {
