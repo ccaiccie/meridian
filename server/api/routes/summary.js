@@ -21,12 +21,13 @@ module.exports = async function summaryRoutes(app) {
 
     // A target that is down *during maintenance* is expected, so it is counted under
     // "maintenance" rather than "offline"
-    let online = 0, degraded = 0, offline = 0, maintenance = 0;
+    let online = 0, degraded = 0, offline = 0, maintenance = 0, unknown = 0;
     for (const t of states) {
       if (t.in_maintenance) maintenance++;
       else if (t.status === 'UP') online++;
       else if (t.status === 'DEGRADED') degraded++;
-      else offline++;
+      else if (t.status === 'DOWN') offline++;
+      else unknown++; // added but not probed yet: not evidence of an outage
     }
 
     const sparkline = db.prepare(
@@ -59,6 +60,7 @@ module.exports = async function summaryRoutes(app) {
       degraded,
       offline,
       maintenance,
+      unknown,
       open_incidents: states.filter((t) => t.incident_id && !t.in_maintenance).length,
       sparkline,
       banner: loadBanner(),

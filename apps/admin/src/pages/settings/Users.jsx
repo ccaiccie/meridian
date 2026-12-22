@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { useUsers, useMe, useMutate } from '../../hooks/useApi';
+import LoadError from '../../components/LoadError';
 import Toast from '../../components/Toast';
 import { useToast } from '../../hooks/useToast';
 import { useConfirm } from '../../components/ConfirmDialog';
 import { Link } from 'react-router-dom';
+import Field from '../../components/Field';
+import Modal from '../../components/Modal';
 
 function UserModal({ onSave, onClose }) {
   const [username, setUsername] = useState('');
@@ -16,20 +19,17 @@ function UserModal({ onSave, onClose }) {
     catch (err) { setError(err.message); }
   }
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal">
-        <div className="modal-title">New admin user</div>
-        <form onSubmit={submit}>
-          {error && <div className="error-msg" role="alert">{error}</div>}
-          <div className="field"><label>Username</label><input autoFocus value={username} onChange={(e) => setUsername(e.target.value)} required /></div>
-          <div className="field"><label>Password (min 10 characters)</label><input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={10} /></div>
-          <div className="modal-actions">
-            <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
-            <button type="submit" disabled={mut.isPending}>{mut.isPending ? 'Creating…' : 'Create user'}</button>
-          </div>
-        </form>
-      </div>
-    </div>
+    <Modal title="New admin user" onClose={onClose}>
+      <form onSubmit={submit}>
+        {error && <div className="error-msg" role="alert">{error}</div>}
+        <Field label="Username"><input autoFocus value={username} onChange={(e) => setUsername(e.target.value)} required /></Field>
+        <Field label="Password (min 10 characters)"><input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={10} /></Field>
+        <div className="modal-actions">
+          <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
+          <button type="submit" disabled={mut.isPending}>{mut.isPending ? 'Creating…' : 'Create user'}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -43,20 +43,17 @@ function ResetModal({ user, onSave, onClose }) {
     catch (err) { setError(err.message); }
   }
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal">
-        <div className="modal-title">Reset password — {user.username}</div>
-        <p className="muted help" style={{ marginBottom: 12 }}>They'll be signed out everywhere and need this new password.</p>
-        <form onSubmit={submit}>
-          {error && <div className="error-msg" role="alert">{error}</div>}
-          <div className="field"><label>New password</label><input type="password" autoComplete="new-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} required minLength={10} /></div>
-          <div className="modal-actions">
-            <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
-            <button type="submit" disabled={mut.isPending}>{mut.isPending ? 'Saving…' : 'Reset password'}</button>
-          </div>
-        </form>
-      </div>
-    </div>
+    <Modal title={<>Reset password — {user.username}</>} onClose={onClose}>
+      <p className="muted help" style={{ marginBottom: 12 }}>They'll be signed out everywhere and need this new password.</p>
+      <form onSubmit={submit}>
+        {error && <div className="error-msg" role="alert">{error}</div>}
+        <Field label="New password"><input type="password" autoComplete="new-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} required minLength={10} /></Field>
+        <div className="modal-actions">
+          <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
+          <button type="submit" disabled={mut.isPending}>{mut.isPending ? 'Saving…' : 'Reset password'}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -87,6 +84,7 @@ export default function Users() {
         <h2 className="card-title" style={{ margin: 0 }}>Admin users</h2>
         <button onClick={() => setAdding(true)}>+ Add user</button>
       </div>
+      <LoadError query={users} what="users" />
       <div className="table-wrap">
         <table>
           <thead><tr><th>Username</th><th>2FA</th><th>Created</th><th>Last login</th><th></th></tr></thead>

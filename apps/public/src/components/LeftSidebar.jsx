@@ -84,6 +84,7 @@ export default function LeftSidebar() {
             ref={searchRef}
             className="sidebar-search"
             type="search"
+            aria-label="Search targets"
             placeholder="Search targets…  ( / )"
             value={search}
             onChange={(e) => setSearch(e.target.value)}

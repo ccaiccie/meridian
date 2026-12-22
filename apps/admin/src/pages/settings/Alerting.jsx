@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useSettings, useNotificationChannels, useGroups, useMutate, apiFetch } from '../../hooks/useApi';
 import Toggle from '../../components/Toggle';
+import LoadError from '../../components/LoadError';
 import Toast from '../../components/Toast';
 import { useToast } from '../../hooks/useToast';
 import { useConfirm } from '../../components/ConfirmDialog';
+import Field from '../../components/Field';
+import Modal from '../../components/Modal';
 
 const CHANNELS = {
   pagerduty: { label: 'PagerDuty', ph: 'pagerduty://INTEGRATION_KEY', help: 'Use an Events API v2 integration key. Pages on-call and auto-resolves when the target recovers. Exempt from alert-flood batching.' },
@@ -56,43 +59,38 @@ function ChannelModal({ channel, groups, onSave, onClose }) {
   }
 
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal">
-        <div className="modal-title">{channel ? 'Edit channel' : 'Add notification channel'}</div>
-        <form onSubmit={submit}>
-          <div className="field"><label>Name</label><input autoFocus required value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Discord #alerts" /></div>
-          <div className="field">
-            <label>Type</label>
-            <select value={form.type} onChange={(e) => set('type', e.target.value)}>
-              {Object.entries(CHANNELS).map(([t, c]) => <option key={t} value={t}>{c.label}</option>)}
-            </select>
+    <Modal title={channel ? 'Edit channel' : 'Add notification channel'} onClose={onClose}>
+      <form onSubmit={submit}>
+        <Field label="Name"><input autoFocus required value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Discord #alerts" /></Field>
+        <Field label="Type">
+          <select value={form.type} onChange={(e) => set('type', e.target.value)}>
+            {Object.entries(CHANNELS).map(([t, c]) => <option key={t} value={t}>{c.label}</option>)}
+          </select>
+        </Field>
+        <Field label="URL">
+          <input required className="mono" value={form.url} onChange={(e) => set('url', e.target.value)} placeholder={CHANNELS[form.type].ph} />
+          {CHANNELS[form.type].help && <div className="muted help">{CHANNELS[form.type].help}</div>}
+        </Field>
+        <div className="field">
+          <label id="channel-groups">Only alert for these groups <span style={{ fontWeight: 400 }}>— leave empty for all</span></label>
+          <div className="chips" role="group" aria-labelledby="channel-groups">
+            {groups.map((g) => {
+              const on = form.group_ids.includes(g.id);
+              return <button type="button" aria-pressed={on} key={g.id} className={`chip${on ? ' on' : ''}`} onClick={() => set('group_ids', on ? form.group_ids.filter((x) => x !== g.id) : [...form.group_ids, g.id])}>{g.name}</button>;
+            })}
           </div>
-          <div className="field">
-            <label>URL</label>
-            <input required className="mono" value={form.url} onChange={(e) => set('url', e.target.value)} placeholder={CHANNELS[form.type].ph} />
-            {CHANNELS[form.type].help && <div className="muted help">{CHANNELS[form.type].help}</div>}
-          </div>
-          <div className="field">
-            <label>Only alert for these groups <span style={{ fontWeight: 400 }}>— leave empty for all</span></label>
-            <div className="chips">
-              {groups.map((g) => {
-                const on = form.group_ids.includes(g.id);
-                return <button type="button" key={g.id} className={`chip${on ? ' on' : ''}`} onClick={() => set('group_ids', on ? form.group_ids.filter((x) => x !== g.id) : [...form.group_ids, g.id])}>{g.name}</button>;
-              })}
-            </div>
-            <div className="muted help">e.g. page PagerDuty only for core infrastructure and send everything else to chat.</div>
-          </div>
-          <div className="field row"><Toggle checked={form.send_recovery} onChange={(v) => set('send_recovery', v)} /><span style={{ fontSize: 13 }}>Also send "recovered" messages</span></div>
-          <div className="field row"><Toggle checked={form.enabled} onChange={(v) => set('enabled', v)} /><span style={{ fontSize: 13 }}>Enabled</span></div>
-          {result && <div className={result.ok ? 'ok-msg' : 'error-msg'} role="status">{result.msg}</div>}
-          <div className="modal-actions">
-            <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
-            <button type="button" className="btn-ghost" disabled={testing} onClick={test}>{testing ? 'Sending…' : 'Send test'}</button>
-            <button type="submit" disabled={mut.isPending}>{mut.isPending ? 'Saving…' : 'Save'}</button>
-          </div>
-        </form>
-      </div>
-    </div>
+          <div className="muted help">e.g. page PagerDuty only for core infrastructure and send everything else to chat.</div>
+        </div>
+        <Toggle checked={form.send_recovery} onChange={(v) => set('send_recovery', v)}>Also send "recovered" messages</Toggle>
+        <Toggle checked={form.enabled} onChange={(v) => set('enabled', v)}>Enabled</Toggle>
+        {result && <div className={result.ok ? 'ok-msg' : 'error-msg'} role="status">{result.msg}</div>}
+        <div className="modal-actions">
+          <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn-ghost" disabled={testing} onClick={test}>{testing ? 'Sending…' : 'Send test'}</button>
+          <button type="submit" disabled={mut.isPending}>{mut.isPending ? 'Saving…' : 'Save'}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -104,6 +102,7 @@ export default function Alerting() {
   const ask = useConfirm();
   const [form, setForm] = useState(null);
   const [editing, setEditing] = useState(null); // channel, or {} for new
+  const [testing, setTesting] = useState(null); // id of the channel being tested
   const settingsMut = useMutate(['admin-settings']);
   const channelMut = useMutate(['admin-notifications']);
 
@@ -134,8 +133,10 @@ export default function Alerting() {
   }
 
   async function test(ch) {
+    setTesting(ch.id);
     try { await apiFetch(`/api/admin/notifications/${ch.id}/test`, { method: 'POST', body: {} }); toast(`Test sent to "${ch.name}"`); }
     catch (err) { toast(`Test failed: ${err.message}`, 'error'); }
+    finally { setTesting(null); }
   }
 
   async function toggle(ch) {
@@ -143,7 +144,8 @@ export default function Alerting() {
     catch (err) { toast(err.message, 'error'); }
   }
 
-  if (settings.isLoading || !form) return <div className="spinner" />;
+  if (settings.isError && !form) return <LoadError query={settings} what="alert settings" />;
+  if (!form) return <div className="spinner" />;
   const n = Number(form.alert_after_failures);
 
   return (
@@ -152,34 +154,27 @@ export default function Alerting() {
         <h2 className="card-title">When to alert</h2>
         <form onSubmit={saveRules}>
           <div className="grid-3">
-            <div className="field">
-              <label>Alert after N failed probes</label>
+            <Field label="Alert after N failed probes">
               <input type="number" min={1} max={20} value={form.alert_after_failures} onChange={(e) => set('alert_after_failures', e.target.value)} />
               <div className="muted help">{n <= 1 ? 'Alerts on the first failed probe — expect false alarms.' : `A target must fail ${n} probes in a row before it's called down. Filters out one-off blips.`}</div>
-            </div>
-            <div className="field">
-              <label>Recover after N good probes</label>
+            </Field>
+            <Field label="Recover after N good probes">
               <input type="number" min={1} max={20} value={form.recover_after_successes} onChange={(e) => set('recover_after_successes', e.target.value)} />
               <div className="muted help">Higher values stop a flapping target from sending down/up/down/up messages.</div>
-            </div>
-            <div className="field">
-              <label>Remind every (minutes)</label>
+            </Field>
+            <Field label="Remind every (minutes)">
               <input type="number" min={0} max={10080} value={form.renotify_minutes} onChange={(e) => set('renotify_minutes', e.target.value)} />
               <div className="muted help">{Number(form.renotify_minutes) > 0 ? 'Repeats until someone acknowledges the incident.' : '0 = never repeat.'}</div>
-            </div>
+            </Field>
           </div>
-          <div className="field row">
-            <Toggle checked={!!form.notify_route_changes} onChange={(v) => set('notify_route_changes', v)} />
-            <span style={{ fontSize: 13 }}>Tell chat channels when a route changes</span>
-          </div>
+          <Toggle checked={!!form.notify_route_changes} onChange={(v) => set('notify_route_changes', v)}>Tell chat channels when a route changes</Toggle>
           <div className="muted help" style={{ marginTop: -8, marginBottom: 14, maxWidth: 560 }}>
             Sends "Route to X changed: was AS… → now AS…" once a change is confirmed. Silent pushes on Pushover; never sent to PagerDuty or Opsgenie. Some targets legitimately switch carrier every few days, so try it on a channel you don't mind being chatty.
           </div>
-          <div className="field" style={{ maxWidth: 440 }}>
-            <label>Public base URL <span style={{ fontWeight: 400 }}>— optional</span></label>
+          <Field style={{ maxWidth: 440 }} label={<>Public base URL <span style={{ fontWeight: 400 }}>— optional</span></>}>
             <input value={form.public_base_url || ''} onChange={(e) => set('public_base_url', e.target.value || null)} placeholder="https://status.example.com" />
             <div className="muted help">Adds a link to the target's page in every alert and in the Atom feed.</div>
-          </div>
+          </Field>
           <button type="submit" disabled={settingsMut.isPending}>{settingsMut.isPending ? 'Saving…' : 'Save alert rules'}</button>
         </form>
       </div>
@@ -192,7 +187,8 @@ export default function Alerting() {
         <p className="muted help" style={{ marginBottom: 14 }}>
           PagerDuty, Opsgenie, Pushover, ntfy, Slack, Discord, Teams, Gotify, Telegram or any webhook. Failed deliveries are retried. If many targets fail at once, chat channels get one batched summary, while paging channels (PagerDuty, Opsgenie) still page for every outage.
         </p>
-        {channels.data?.length > 0 ? (
+        <LoadError query={channels} what="notification channels" />
+        {channels.isLoading || (channels.isError && !channels.data) ? null : channels.data.length > 0 ? (
           <div className="table-wrap">
             <table>
               <thead><tr><th>Name</th><th>Type</th><th>Scope</th><th>Last delivery</th><th>On</th><th></th></tr></thead>
@@ -211,10 +207,10 @@ export default function Alerting() {
                         : ch.last_ok_at ? <span style={{ color: 'var(--success)' }}>✓ {new Date(ch.last_ok_at * 1000).toLocaleString()}</span>
                         : <span className="muted">not used yet</span>}
                     </td>
-                    <td><Toggle checked={!!ch.enabled} onChange={() => toggle(ch)} /></td>
+                    <td><Toggle label={`Enable ${ch.name}`} checked={!!ch.enabled} onChange={() => toggle(ch)} /></td>
                     <td>
                       <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-                        <button className="btn-ghost btn-sm" onClick={() => test(ch)}>Test</button>
+                        <button className="btn-ghost btn-sm" disabled={testing === ch.id} onClick={() => test(ch)}>{testing === ch.id ? 'Sending…' : 'Test'}</button>
                         <button className="btn-ghost btn-sm" onClick={() => setEditing(ch)}>Edit</button>
                         <button className="btn-danger btn-sm" onClick={() => remove(ch)}>Delete</button>
                       </div>

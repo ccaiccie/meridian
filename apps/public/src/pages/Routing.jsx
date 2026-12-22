@@ -16,7 +16,7 @@ const short = (n) => (n || '').split(/,| - /)[0].replace(/\s+(Inc|LLC|AB|SAS|B\.
 export default function Routing() {
   const q = useRouting();
   if (q.isLoading) return <div className="spinner" />;
-  if (q.isError) return <div className="error-state">Failed to load routing data.</div>;
+  if (!q.data) return <div className="error-state">Failed to load routing data.</div>;
   const r = q.data;
   if (!r.carriers.length) return <div className="empty-note">No traceroutes have been recorded yet — routing data appears once the probe worker has traced your targets.</div>;
 

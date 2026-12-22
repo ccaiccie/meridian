@@ -80,6 +80,7 @@ test('groups, summary and sidebar data only include public targets', async () =>
   assert.deepEqual(g[0].targets.map((t) => t.name).sort(), ['Second Visible', 'Visible']);
   const s = (await get('/api/v1/summary')).body;
   assert.equal(s.total, 3, 'private and disabled targets are not counted');
+  assert.deepEqual([s.offline, s.unknown], [1, 1], 'a target that has not been probed yet is not an outage');
   assert.deepEqual(s.sparkline.map((p) => p.latency_avg), [10], 'private latency is not averaged in');
   assert.deepEqual(s.maintenance_windows.map((w) => w.name), ['Visible work'], 'a window on a private group is not announced');
   assert.ok(!JSON.stringify(s).includes('tailnet') && !JSON.stringify(s).includes('Tailnet'));

@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useIncidents, useMutate } from '../hooks/useApi';
+import LoadError from '../components/LoadError';
 import Toast from '../components/Toast';
 import { useToast } from '../hooks/useToast';
 import { fmtDuration, fmtDateTime, fmtAgo } from '../lib';
+import Field from '../components/Field';
+import Modal from '../components/Modal';
 
 function AckModal({ incident, onSave, onClose }) {
   const [note, setNote] = useState('');
@@ -19,25 +22,21 @@ function AckModal({ incident, onSave, onClose }) {
   }
 
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal">
-        <div className="modal-title">Acknowledge — {incident.target_name}</div>
-        <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 14 }}>
-          Lets everyone know you're on it and stops repeat reminders for this outage. It clears automatically once the target recovers.
-        </p>
-        <form onSubmit={submit}>
-          {error && <div className="error-msg">{error}</div>}
-          <div className="field">
-            <label>Note <span style={{ fontWeight: 400 }}>(optional, admins only)</span></label>
-            <input autoFocus value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="e.g. ISP ticket #4821 opened" />
-          </div>
-          <div className="modal-actions">
-            <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
-            <button type="submit" disabled={mut.isPending}>{mut.isPending ? 'Saving…' : 'Acknowledge'}</button>
-          </div>
-        </form>
-      </div>
-    </div>
+    <Modal title={<>Acknowledge — {incident.target_name}</>} onClose={onClose}>
+      <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 14 }}>
+        Lets everyone know you're on it and stops repeat reminders for this outage. It clears automatically once the target recovers.
+      </p>
+      <form onSubmit={submit}>
+        {error && <div className="error-msg" role="alert">{error}</div>}
+        <Field label={<>Note <span style={{ fontWeight: 400 }}>(optional, admins only)</span></>}>
+          <input autoFocus value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="e.g. ISP ticket #4821 opened" />
+        </Field>
+        <div className="modal-actions">
+          <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
+          <button type="submit" disabled={mut.isPending}>{mut.isPending ? 'Saving…' : 'Acknowledge'}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -66,6 +65,8 @@ export default function Incidents() {
         <h1 className="page-title">Incidents</h1>
       </div>
 
+      <LoadError query={incidents} what="incidents" />
+      {incidents.data && (<>
       <div className="card" style={{ marginBottom: 24 }}>
         <h2 className="card-title" style={{ color: open.length ? 'var(--danger)' : 'var(--success)' }}>
           {open.length ? `${open.length} open incident${open.length !== 1 ? 's' : ''}` : 'No open incidents'}
@@ -98,7 +99,7 @@ export default function Incidents() {
                         {i.ack_at
                           ? <button className="btn-ghost btn-sm" onClick={() => removeAck(i)}>Un-acknowledge</button>
                           : <button className="btn-sm" onClick={() => setAcking(i)}>Acknowledge</button>}
-                        <Link to={`/targets`} className="btn-ghost btn-sm btn-as-link">Targets</Link>
+                        <Link to="/targets" className="btn-ghost btn-sm btn-as-link">Targets</Link>
                       </div>
                     </td>
                   </tr>
@@ -132,6 +133,8 @@ export default function Incidents() {
           </div>
         )}
       </div>
+
+      </>)}
 
       {acking && <AckModal incident={acking} onSave={() => { setAcking(null); toast('Acknowledged'); }} onClose={() => setAcking(null)} />}
       <Toast toasts={toasts} />

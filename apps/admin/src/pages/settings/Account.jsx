@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useMe, useTwoFactor, apiFetch } from '../../hooks/useApi';
+import { copyText, downloadFile } from '../../lib';
+import LoadError from '../../components/LoadError';
 import Toast from '../../components/Toast';
 import { useToast } from '../../hooks/useToast';
+import Field from '../../components/Field';
 
 function PasswordCard({ toast }) {
   const [cur, setCur] = useState('');
@@ -45,16 +48,15 @@ function PasswordCard({ toast }) {
 
 function RecoveryCodes({ codes, onDone }) {
   const [saved, setSaved] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState('');
   const text = codes.join('\n');
 
   async function copy() {
-    try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* clipboard unavailable */ }
+    try { await copyText(text); setCopied('Copied ✓'); } catch { setCopied('Copy failed — use Download'); }
+    setTimeout(() => setCopied(''), 2500);
   }
   function download() {
-    const url = URL.createObjectURL(new Blob([`Meridian recovery codes\n(each works once)\n\n${text}\n`], { type: 'text/plain' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: 'meridian-recovery-codes.txt' });
-    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    downloadFile('meridian-recovery-codes.txt', 'text/plain', `Meridian recovery codes\n(each works once)\n\n${text}\n`);
   }
 
   return (
@@ -64,7 +66,7 @@ function RecoveryCodes({ codes, onDone }) {
       </div>
       <div className="recovery-grid">{codes.map((c) => <code key={c}>{c}</code>)}</div>
       <div style={{ display: 'flex', gap: 8, margin: '14px 0' }}>
-        <button className="btn-ghost btn-sm" onClick={copy}>{copied ? 'Copied ✓' : 'Copy'}</button>
+        <button className="btn-ghost btn-sm" onClick={copy}>{copied || 'Copy'}</button>
         <button className="btn-ghost btn-sm" onClick={download}>Download .txt</button>
       </div>
       <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, color: 'var(--text)', cursor: 'pointer' }}>
@@ -83,8 +85,8 @@ function Reauth({ label, danger, onSubmit, onCancel, busy, error }) {
   return (
     <form onSubmit={(e) => { e.preventDefault(); onSubmit({ password, code }); }} style={{ maxWidth: 380, marginTop: 14 }}>
       {error && <div className="error-msg" role="alert">{error}</div>}
-      <div className="field"><label>Password</label><input type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} required /></div>
-      <div className="field"><label>Authenticator code or recovery code</label><input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" className="mono" required /></div>
+      <Field label="Password"><input type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
+      <Field label="Authenticator code or recovery code"><input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" className="mono" required /></Field>
       <div style={{ display: 'flex', gap: 8 }}>
         <button type="button" className="btn-ghost" onClick={onCancel}>Cancel</button>
         <button type="submit" className={danger ? 'btn-danger' : ''} disabled={busy}>{busy ? 'Working…' : label}</button>
@@ -118,7 +120,9 @@ function TwoFactorCard({ toast }) {
   const regen = (v) => run(async () => { const r = await apiFetch('/api/admin/auth/2fa/recovery-codes', { method: 'POST', body: v }); setCodes(r.recovery_codes); setStep('codes'); refresh(); });
 
   if (status.isLoading) return <div className="card section"><div className="spinner" /></div>;
-  const enabled = status.data?.enabled;
+  // Never guess "Off" from a failed request
+  if (!status.data) return <div className="card section"><LoadError query={status} what="two-factor status" /></div>;
+  const enabled = status.data.enabled;
 
   return (
     <div className="card section">
@@ -131,11 +135,11 @@ function TwoFactorCard({ toast }) {
       </p>
 
       {step === 'codes' && codes ? (
-        <RecoveryCodes codes={codes} onDone={() => { reset(); setCodes(null); toast('Two-factor authentication is on'); }} />
+        <RecoveryCodes codes={codes} onDone={() => { reset(); setCodes(null); toast('Recovery codes saved'); }} />
       ) : step === 'password' ? (
         <form onSubmit={begin} style={{ maxWidth: 380 }}>
           {error && <div className="error-msg" role="alert">{error}</div>}
-          <div className="field"><label>Confirm your password to continue</label><input type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" required /></div>
+          <Field label="Confirm your password to continue"><input type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" required /></Field>
           <div style={{ display: 'flex', gap: 8 }}><button type="button" className="btn-ghost" onClick={reset}>Cancel</button><button type="submit" disabled={busy}>{busy ? 'Working…' : 'Continue'}</button></div>
         </form>
       ) : step === 'scan' && setup ? (

@@ -141,6 +141,7 @@ export default function GroupView() {
   }, []);
 
   if (groups.isLoading) return <div className="spinner" />;
+  if (!groups.data) return <div className="error-state">Failed to load data.</div>;
   if (!group) return <div className="error-state">Group not found.</div>;
 
   const problems = group.targets.filter((t) => ['DOWN', 'DEGRADED'].includes(effectiveStatus(t))).length;
@@ -154,14 +155,14 @@ export default function GroupView() {
           <div className="group-sub">Last 12 hours · {group.targets.length} targets{problems > 0 ? ` · ${problems} with problems` : ''}</div>
         </div>
         <div className="toolbar-controls">
-          <input ref={searchRef} className="toolbar-search" type="search" placeholder="Filter…  ( / )" value={q} onChange={(e) => update('q', e.target.value, '')} />
+          <input ref={searchRef} className="toolbar-search" type="search" aria-label="Filter targets" placeholder="Filter…  ( / )" value={q} onChange={(e) => update('q', e.target.value, '')} />
           <div className="seg" role="group" aria-label="Show">
-            <button className={filter === 'all' ? 'on' : ''} onClick={() => update('show', 'all', 'all')}>All</button>
-            <button className={filter === 'problems' ? 'on' : ''} onClick={() => update('show', 'problems', 'all')}>Problems{problems ? ` (${problems})` : ''}</button>
+            <button aria-pressed={filter === 'all'} className={filter === 'all' ? 'on' : ''} onClick={() => update('show', 'all', 'all')}>All</button>
+            <button aria-pressed={filter === 'problems'} className={filter === 'problems' ? 'on' : ''} onClick={() => update('show', 'problems', 'all')}>Problems{problems ? ` (${problems})` : ''}</button>
           </div>
           <div className="seg" role="group" aria-label="View">
-            <button className={view === 'cards' ? 'on' : ''} onClick={() => update('view', 'cards', 'cards')}>Cards</button>
-            <button className={view === 'list' ? 'on' : ''} onClick={() => update('view', 'list', 'cards')}>List</button>
+            <button aria-pressed={view === 'cards'} className={view === 'cards' ? 'on' : ''} onClick={() => update('view', 'cards', 'cards')}>Cards</button>
+            <button aria-pressed={view === 'list'} className={view === 'list' ? 'on' : ''} onClick={() => update('view', 'list', 'cards')}>List</button>
           </div>
           <select className="toolbar-select" value={sort} onChange={(e) => update('sort', e.target.value, 'name')} aria-label="Sort by">
             {SORTS.map((o) => <option key={o.value} value={o.value}>Sort: {o.label}</option>)}

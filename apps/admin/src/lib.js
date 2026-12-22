@@ -32,3 +32,31 @@ export const PROBE_TYPES = [
   { value: 'tcp', label: 'TCP port', hint: 'host:port — IPv6 as [addr]:port', example: 'example.com:443' },
   { value: 'http', label: 'HTTP(S) request', hint: 'Full URL. 2xx/3xx = up, anything else = down', example: 'https://example.com/health' },
 ];
+
+// The group last used for a new target, offered again next time (unless it has since been deleted)
+const LAST_GROUP_KEY = 'meridian_last_group_id';
+export function lastGroup(groups) {
+  let id = '';
+  try { id = localStorage.getItem(LAST_GROUP_KEY) || ''; } catch { /* storage blocked */ }
+  return groups.some((g) => String(g.id) === id) ? id : '';
+}
+export function rememberGroup(id) {
+  if (!id) return;
+  try { localStorage.setItem(LAST_GROUP_KEY, id); } catch { /* storage blocked */ }
+}
+
+export function downloadFile(name, type, text) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+}
+
+// navigator.clipboard only exists on https:// and localhost; plenty of installs are plain http on a LAN
+export async function copyText(text) {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  const el = Object.assign(document.createElement('textarea'), { value: text });
+  document.body.appendChild(el); el.select();
+  const ok = document.execCommand('copy');
+  el.remove();
+  if (!ok) throw new Error('Copying is not available in this browser');
+}

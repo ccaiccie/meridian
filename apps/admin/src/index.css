@@ -135,7 +135,10 @@ tr:hover td { background: rgba(123,97,255,0.04); }
   background: rgba(0,0,0,0.6);
   z-index: 100;
   display: flex; align-items: center; justify-content: center;
+  /* it is a <dialog>: undo the browser's own box */
+  width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; color: inherit;
 }
+.overlay::backdrop { background: none; }
 .modal {
   background: var(--card);
   border: 1px solid var(--border);
@@ -291,3 +294,11 @@ button.tab.active { color: var(--accent); border-bottom-color: var(--accent); fo
 button.chip { background: transparent; color: var(--text-muted); border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; font-size: 12px; }
 button.chip:hover { background: var(--card); color: var(--text); }
 button.chip.on { background: rgba(123,97,255,0.18); color: var(--accent); border-color: var(--accent); }
+
+/* Switch with its text; the whole line is clickable */
+.toggle-row { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text); cursor: pointer; }
+.toggle-row .toggle { flex-shrink: 0; }
+.toggle input:focus-visible + .toggle-slider { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.load-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }

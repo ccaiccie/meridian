@@ -1,5 +1,7 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { useMe } from './hooks/useApi';
+import ErrorBoundary from './components/ErrorBoundary';
+import LoadError from './components/LoadError';
 import Sidebar from './components/Sidebar';
 import Login from './pages/Login';
 import AdminDashboard from './pages/AdminDashboard';
@@ -10,15 +12,20 @@ import Incidents from './pages/Incidents';
 import Maintenance from './pages/Maintenance';
 
 function ProtectedLayout() {
-  const { data, isLoading, isError } = useMe();
+  const me = useMe();
+  const { pathname } = useLocation();
 
-  if (isLoading) return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}><div className="spinner" /></div>;
-  if (isError) return <Navigate to="/login" replace />;
+  if (me.isLoading) return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}><div className="spinner" /></div>;
+  // Only "not signed in" leads to the login page. If the server is briefly unreachable (an upgrade, a restart)
+  // someone who is signed in stays where they are, with whatever they were typing.
+  if (me.error?.status === 401) return <Navigate to="/login" replace />;
+  if (!me.data) return <div className="login-wrap"><LoadError query={me} what="your session" /></div>;
 
   return (
     <div className="layout">
-      <Sidebar username={data.username} />
+      <Sidebar username={me.data.username} />
       <main className="main">
+        <ErrorBoundary resetKey={pathname}>
         <Routes>
           <Route path="/" element={<AdminDashboard />} />
           <Route path="/targets" element={<Targets />} />
@@ -26,7 +33,9 @@ function ProtectedLayout() {
           <Route path="/incidents" element={<Incidents />} />
           <Route path="/maintenance" element={<Maintenance />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="*" element={<p className="muted">Page not found. <Link to="/">Back to the dashboard</Link></p>} />
         </Routes>
+        </ErrorBoundary>
       </main>
     </div>
   );

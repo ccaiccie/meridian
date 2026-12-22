@@ -10,7 +10,7 @@ export default function Incidents() {
   const q = useIncidents(days);
 
   if (q.isLoading) return <div className="spinner" />;
-  if (q.isError) return <div className="error-state">Failed to load incidents.</div>;
+  if (!q.data) return <div className="error-state">Failed to load incidents.</div>;
   const list = q.data.incidents;
   const ongoing = list.filter((i) => i.ongoing);
   const resolved = list.filter((i) => !i.ongoing);
@@ -28,7 +28,7 @@ export default function Incidents() {
         </div>
         <div className="toolbar-controls">
           <div className="seg" role="group" aria-label="Period">
-            {WINDOWS.map((w) => <button key={w.d} className={days === w.d ? 'on' : ''} onClick={() => setDays(w.d)}>{w.label}</button>)}
+            {WINDOWS.map((w) => <button key={w.d} aria-pressed={days === w.d} className={days === w.d ? 'on' : ''} onClick={() => setDays(w.d)}>{w.label}</button>)}
           </div>
           <a className="toolbar-link" href="/feed.atom">Atom feed</a>
         </div>

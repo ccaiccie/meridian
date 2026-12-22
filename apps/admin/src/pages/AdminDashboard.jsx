@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useTargets, useGroups, useIncidents, useMaintenance, useMutate } from '../hooks/useApi';
-import TargetModal from '../components/TargetModal';
+import { useTargets, useIncidents, useMaintenance, useMutate } from '../hooks/useApi';
+import LoadError from '../components/LoadError';
 import Toast from '../components/Toast';
 import { useToast } from '../hooks/useToast';
 import { fmtDuration, fmtDateTime } from '../lib';
@@ -14,18 +14,28 @@ const TILES = [
   { key: 'UNKNOWN', label: 'Unknown', color: 'var(--text-muted)', bg: 'rgba(148,163,184,0.08)', border: 'rgba(148,163,184,0.2)' },
 ];
 
+// Set by the login page when a recovery code was used instead of the authenticator app
+const RECOVERY_KEY = 'meridian_recovery_left';
+function readRecoveryLeft() {
+  try { return sessionStorage.getItem(RECOVERY_KEY); } catch { return null; }
+}
+
 export default function AdminDashboard() {
   const targets = useTargets();
-  const groups = useGroups();
   const incidents = useIncidents('open', 100);
   const maintenance = useMaintenance();
   const { toasts, toast } = useToast();
-  const [editing, setEditing] = useState(null);
+  const [recoveryLeft, setRecoveryLeft] = useState(readRecoveryLeft);
   const ackMut = useMutate(['admin-incidents']);
 
   const enabled = (targets.data || []).filter((t) => t.enabled);
   const counts = { UP: 0, DEGRADED: 0, DOWN: 0, MAINT: 0, UNKNOWN: 0 };
   for (const t of enabled) counts[t.in_maintenance ? 'MAINT' : (t.status in counts ? t.status : 'UNKNOWN')]++;
+
+  function dismissRecovery() {
+    try { sessionStorage.removeItem(RECOVERY_KEY); } catch { /* storage blocked */ }
+    setRecoveryLeft(null);
+  }
 
   const open = incidents.data || [];
   const activeMaint = (maintenance.data || []).filter((w) => w.active);
@@ -43,6 +53,15 @@ export default function AdminDashboard() {
     <div>
       <div className="page-header"><h1 className="page-title">Dashboard</h1></div>
 
+      {recoveryLeft !== null && (
+        <div className="warn-msg">
+          You signed in with a recovery code. {recoveryLeft} left. <Link to="/settings?tab=account">Make new codes or set up your authenticator again</Link>{' · '}
+          <button className="btn-link" onClick={dismissRecovery}>Dismiss</button>
+        </div>
+      )}
+      <LoadError query={targets} what="target status" />
+      <LoadError query={incidents} what="incidents" />
+
       {activeMaint.length > 0 && (
         <div className="notice maint">
           <strong>Maintenance in progress:</strong>{' '}
@@ -55,14 +74,14 @@ export default function AdminDashboard() {
         {TILES.map((t) => (
           <div key={t.key} className="card tile" style={{ background: t.bg, borderColor: t.border }}>
             <div className="tile-label" style={{ color: t.color }}>{t.label}</div>
-            <div className="tile-value" style={{ color: t.color }}>{targets.isLoading ? '—' : counts[t.key]}</div>
+            <div className="tile-value" style={{ color: t.color }}>{!targets.data ? '—' : counts[t.key]}</div>
           </div>
         ))}
       </div>
 
       <div className="card section">
-        <h2 className="card-title" style={{ color: open.length ? 'var(--danger)' : 'var(--success)' }}>
-          {open.length ? `${open.length} open incident${open.length !== 1 ? 's' : ''}` : 'All clear — no open incidents'}
+        <h2 className="card-title" style={{ color: !incidents.data ? undefined : open.length ? 'var(--danger)' : 'var(--success)' }}>
+          {!incidents.data ? (incidents.isLoading ? 'Loading incidents…' : 'Incident status unknown') : open.length ? `${open.length} open incident${open.length !== 1 ? 's' : ''}` : 'All clear — no open incidents'}
         </h2>
         {open.length > 0 && (
           <div className="table-wrap">
@@ -104,9 +123,6 @@ export default function AdminDashboard() {
         </div>
       </div>
 
-      {editing && (
-        <TargetModal target={editing} groups={groups.data || []} onSave={() => { setEditing(null); toast('Saved'); }} onClose={() => setEditing(null)} />
-      )}
       <Toast toasts={toasts} />
     </div>
   );

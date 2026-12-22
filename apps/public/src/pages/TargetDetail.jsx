@@ -6,18 +6,25 @@ import {
 import LatencyChart from '../components/LatencyChart';
 import TraceroutePanel from '../components/Traceroute';
 import StatusBadge from '../components/StatusBadge';
-import { fmtDuration } from '../lib';
+import { copyText, fmtDuration, fmtMs, fmtTs } from '../lib';
 
 const RANGES = ['1h', '6h', '12h', '24h', '7d', '30d', '3mo'];
 
-function fmt(val, unit = 'ms') {
-  if (val === null || val === undefined) return '—';
-  return `${Number(val).toFixed(1)}${unit}`;
+// Min / average / max over what the chart shows. DNS targets have one lookup time per row, not a spread.
+function latencyStats(rows, isDns, zoom) {
+  let min = Infinity, max = -Infinity, sum = 0, n = 0;
+  for (const d of rows) {
+    if (zoom && (d.timestamp < zoom[0] || d.timestamp > zoom[1])) continue;
+    const avg = isDns ? (d.dns_success === 0 ? null : d.dns_time) : (d.packet_loss >= 100 ? null : d.latency_avg);
+    if (avg == null) continue;
+    min = Math.min(min, (isDns ? null : d.latency_min) ?? avg);
+    max = Math.max(max, (isDns ? null : d.latency_max) ?? avg);
+    sum += avg; n++;
+  }
+  return n ? { min, avg: sum / n, max } : { min: null, avg: null, max: null };
 }
-function fmtTs(ts) {
-  if (!ts) return '—';
-  return new Date(ts * 1000).toLocaleString();
-}
+
+const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 // 90-day availability, one bar per UTC day — the status-page staple
 function AvailabilityBars({ targetId }) {
@@ -90,7 +97,7 @@ function Tools({ target, rows, range }) {
     document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
   }
   async function copy(key, text) {
-    try { await navigator.clipboard.writeText(text); setCopied(key); setTimeout(() => setCopied(''), 1800); } catch { /* clipboard unavailable */ }
+    try { await copyText(text); setCopied(key); setTimeout(() => setCopied(''), 1800); } catch { /* not available in this browser */ }
   }
 
   return (
@@ -103,8 +110,8 @@ function Tools({ target, rows, range }) {
         </div>
         <div className="tools-badge">
           <img src={`/badge/${target.id}.svg`} alt={`${target.name} status badge`} height="20" />
-          <button className="chip-btn" onClick={() => copy('md', `![${target.name}](${badge})`)}>{copied === 'md' ? 'Copied ✓' : 'Copy Markdown'}</button>
-          <button className="chip-btn" onClick={() => copy('html', `<img src="${badge}" alt="${target.name} status">`)}>{copied === 'html' ? 'Copied ✓' : 'Copy HTML'}</button>
+          <button className="chip-btn" onClick={() => copy('md', `![${target.name.replace(/[[\]\\]/g, '\\$&')}](${badge})`)}>{copied === 'md' ? 'Copied ✓' : 'Copy Markdown'}</button>
+          <button className="chip-btn" onClick={() => copy('html', `<img src="${badge}" alt="${escapeHtml(target.name)} status">`)}>{copied === 'html' ? 'Copied ✓' : 'Copy HTML'}</button>
         </div>
       </div>
     </details>
@@ -124,9 +131,10 @@ export default function TargetDetail() {
   const [scaleMode, setScaleMode] = useState('linear');
 
   if (target.isLoading) return <div className="spinner" />;
-  if (target.isError) return <div className="error-state">Target not found.</div>;
+  if (!target.data) return <div className="error-state">{target.error?.status === 404 || target.error?.status === 400 ? 'Target not found.' : 'Failed to load this target.'}</div>;
 
   const t = target.data;
+  const stats = latencyStats(results.data?.data || [], t.probe_type === 'dns', zoom);
 
   // Find parent group for breadcrumb
   const parentGroup = groups.data?.find((g) => g.id === t.group_id);
@@ -180,36 +188,21 @@ export default function TargetDetail() {
         </div>
       )}
 
-      {/* Latency + jitter stats (computed from visible range) */}
-      {(() => {
-        const rangeData = results.data?.data || [];
-        const validRows = rangeData.filter((d) => d.latency_avg != null && d.packet_loss < 100);
-        const minL = validRows.length ? Math.min(...validRows.map((d) => d.latency_min ?? d.latency_avg)) : null;
-        const avgL = validRows.length ? validRows.reduce((s, d) => s + d.latency_avg, 0) / validRows.length : null;
-        const maxL = validRows.length ? Math.max(...validRows.map((d) => d.latency_max ?? d.latency_avg)) : null;
-        return (
-          <div className="uptime-strip">
-            <div className="uptime-chip">
-              <div className="uptime-pct" style={{ color: 'var(--success)' }}>{minL != null ? `${minL.toFixed(1)}ms` : '—'}</div>
-              <div className="uptime-label">Min</div>
-            </div>
-            <div className="uptime-chip">
-              <div className="uptime-pct" style={{ color: 'var(--accent)' }}>{avgL != null ? `${avgL.toFixed(1)}ms` : '—'}</div>
-              <div className="uptime-label">Avg</div>
-            </div>
-            <div className="uptime-chip">
-              <div className="uptime-pct" style={{ color: 'var(--warning)' }}>{maxL != null ? `${maxL.toFixed(1)}ms` : '—'}</div>
-              <div className="uptime-label">Max</div>
-            </div>
-            <UptimeChips targetId={id} />
+      {/* Latency over the visible range (or the zoomed part of it) */}
+      <div className="uptime-strip">
+        {[['Min', stats.min, 'var(--success)'], ['Avg', stats.avg, 'var(--accent)'], ['Max', stats.max, 'var(--warning)']].map(([label, v, color]) => (
+          <div key={label} className="uptime-chip">
+            <div className="uptime-pct" style={{ color }}>{fmtMs(v)}</div>
+            <div className="uptime-label">{label}</div>
           </div>
-        );
-      })()}
+        ))}
+        <UptimeChips targetId={id} />
+      </div>
 
       {/* Time range tabs */}
       <div className="tabs">
         {RANGES.map((r) => (
-          <button key={r} className={`tab ${range === r ? 'active' : ''}`} onClick={() => setRange(r)}>
+          <button key={r} aria-pressed={range === r} className={`tab ${range === r ? 'active' : ''}`} onClick={() => setRange(r)}>
             {r}
           </button>
         ))}
@@ -223,16 +216,17 @@ export default function TargetDetail() {
             {zoom && <button className="chip-btn" onClick={() => setZoom(null)}>Reset zoom</button>}
             {t.probe_type !== 'dns' && (
               <span className="seg" role="group" aria-label="Scale">
-                <button className={scaleMode === 'linear' ? 'on' : ''} onClick={() => setScaleMode('linear')} title="Starts at 0 ms — the honest picture">Linear</button>
-                <button className={scaleMode === 'fit' ? 'on' : ''} onClick={() => setScaleMode('fit')} title="Zoom the vertical axis to the data so small changes are visible">Fit</button>
-                <button className={scaleMode === 'log' ? 'on' : ''} onClick={() => setScaleMode('log')} title="Log scale: small and large values readable together">Log</button>
+                <button aria-pressed={scaleMode === 'linear'} className={scaleMode === 'linear' ? 'on' : ''} onClick={() => setScaleMode('linear')} title="Starts at 0 ms — the honest picture">Linear</button>
+                <button aria-pressed={scaleMode === 'fit'} className={scaleMode === 'fit' ? 'on' : ''} onClick={() => setScaleMode('fit')} title="Zoom the vertical axis to the data so small changes are visible">Fit</button>
+                <button aria-pressed={scaleMode === 'log'} className={scaleMode === 'log' ? 'on' : ''} onClick={() => setScaleMode('log')} title="Log scale: small and large values readable together">Log</button>
               </span>
             )}
           </span>
         </div>
         {results.isLoading
           ? <div style={{ height: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><div className="spinner" style={{ margin: 0 }} /></div>
-          : <LatencyChart data={results.data?.data} probeType={t.probe_type} range={range} events={events.data} scaleMode={scaleMode} zoom={zoom} onZoom={setZoom} />}
+          : !results.data ? <div className="chart-empty" style={{ height: 200 }}>Couldn't load the results for this time range</div>
+          : <LatencyChart data={results.data.data} probeType={t.probe_type} range={range} events={events.data} scaleMode={scaleMode} zoom={zoom} onZoom={setZoom} />}
         <div className="chart-legend">
           <span><i className="lg line" />Average</span>
           {t.probe_type !== 'dns' && <><span><i className="lg band" />Min–max</span><span><i className="lg dash" />95th percentile</span><span><i className="lg loss" />Packet loss</span></>}

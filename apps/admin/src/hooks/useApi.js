@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 // Read CSRF token from cookie
@@ -9,25 +10,27 @@ function getCsrfToken() {
 export async function apiFetch(url, options = {}) {
   const method = (options.method || 'GET').toUpperCase();
   const headers = { ...options.headers };
+  let { body } = options;
 
   if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
     headers['X-CSRF-Token'] = getCsrfToken();
-    if (options.body && typeof options.body === 'object') {
+    if (body && typeof body === 'object') {
       headers['Content-Type'] = 'application/json';
-      options.body = JSON.stringify(options.body);
+      body = JSON.stringify(body);
     }
   }
 
-  const res = await fetch(url, { ...options, headers, credentials: 'same-origin' });
+  const res = await fetch(url, { ...options, body, headers, credentials: 'same-origin' });
 
   if (res.status === 401 && window.location.pathname !== '/login') {
     // Session expired — go to the login page
     window.location.href = '/login';
-    return;
+    // Must throw: returning would let the caller report success for something that didn't happen
+    throw Object.assign(new Error('Your session has expired — please sign in again'), { status: 401 });
   }
 
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { data });
+  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { data, status: res.status });
   return data;
 }
 
@@ -44,7 +47,7 @@ export function useGroups() {
 }
 
 export function useTargets() {
-  return useQuery({ queryKey: ['admin-targets'], queryFn: () => apiFetch('/api/admin/targets') });
+  return useQuery({ queryKey: ['admin-targets'], queryFn: () => apiFetch('/api/admin/targets'), refetchInterval: 30_000 });
 }
 
 export function useUsers() {
@@ -72,6 +75,28 @@ export function useMutate(queryKeysToInvalidate = []) {
       queryKeysToInvalidate.forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
     },
   });
+}
+
+// Run many requests, a few at a time, and refresh the affected lists once at the end. Refreshing after
+// every request doubled the traffic, enough to hit the rate limit when changing a large selection.
+export function useBatch(queryKeysToInvalidate = []) {
+  const qc = useQueryClient();
+  const [isPending, setPending] = useState(false);
+  async function run(requests) {
+    setPending(true);
+    const queue = [...requests];
+    let failed = 0, firstError = null;
+    const worker = async () => {
+      for (let r = queue.shift(); r; r = queue.shift()) {
+        try { await apiFetch(r.url, { method: r.method, body: r.body }); } catch (err) { failed++; firstError ??= err; }
+      }
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
+    await Promise.all(queryKeysToInvalidate.map((k) => qc.invalidateQueries({ queryKey: [k] })));
+    setPending(false);
+    if (failed) throw new Error(requests.length === 1 ? firstError.message : `${failed} of ${requests.length} failed: ${firstError.message}`);
+  }
+  return { run, isPending };
 }
 
 export function useIncidents(status = 'all', limit = 100) {

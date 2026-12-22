@@ -1,3 +1,4 @@
+import LoadError from '../../components/LoadError';
 import { useAudit } from '../../hooks/useApi';
 
 const LABELS = {
@@ -16,6 +17,7 @@ export default function Audit() {
     <div className="card">
       <h2 className="card-title">Audit log</h2>
       <p className="muted help" style={{ marginBottom: 12 }}>Who did what, and from where. Request contents (passwords, webhook URLs) are never recorded. Kept for a year.</p>
+      <LoadError query={audit} what="the audit log" />
       <div className="table-wrap">
         <table>
           <thead><tr><th>When</th><th>User</th><th>Action</th><th>Details</th><th>IP</th></tr></thead>

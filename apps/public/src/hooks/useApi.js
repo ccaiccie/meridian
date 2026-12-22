@@ -1,8 +1,8 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 
 async function apiFetch(url) {
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`API error ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(`API error ${res.status}`), { status: res.status });
   return res.json();
 }
 
@@ -76,6 +76,7 @@ export function useIncidents(days = 30) {
   return useQuery({
     queryKey: ['incidents', days],
     queryFn: () => apiFetch(`/api/v1/incidents?days=${days}`),
+    placeholderData: keepPreviousData, // switching 7/30/90 days must not blank the page
     refetchInterval: 60_000,
   });
 }

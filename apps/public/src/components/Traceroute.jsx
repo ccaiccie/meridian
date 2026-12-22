@@ -79,7 +79,7 @@ export function HopTable({ hops }) {
   );
 }
 
-function History({ targetId, currentRanAt }) {
+function History({ targetId }) {
   const hist = useTracerouteHistory(targetId);
   const [open, setOpen] = useState(null);
   const entries = (hist.data?.history || []);
@@ -102,7 +102,7 @@ function History({ targetId, currentRanAt }) {
           const isOpen = open === e.id;
           return (
             <div key={e.id} className="tr-entry">
-              <div className="tr-entry-head" onClick={() => setOpen(isOpen ? null : e.id)}>
+              <button type="button" className="tr-entry-head" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : e.id)}>
                 <span className="muted" style={{ fontSize: 11 }}>{isOpen ? '▾' : '▸'} {fmtTs(e.ran_at)}</span>
                 <span className="muted" style={{ fontSize: 11 }}>
                   {isBaseline ? 'first recorded path'
@@ -110,7 +110,7 @@ function History({ targetId, currentRanAt }) {
                       ? [added.length ? `+${added.map((a) => `AS${a}`).join(', ')}` : '', removed.length ? `−${removed.map((a) => `AS${a}`).join(', ')}` : ''].filter(Boolean).join('  ')
                       : 'reordered'}
                 </span>
-              </div>
+              </button>
               <div style={{ padding: '4px 10px 8px' }}>
                 <AsPath path={e.as_path} names={new Map([...olderNames, ...names])} added={added} />
                 {removed.length > 0 && <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>No longer used: {removed.map((a) => `AS${a}${olderNames.get(a) ? ` ${olderNames.get(a)}` : ''}`).join(', ')}</div>}
@@ -136,10 +136,10 @@ export default function TraceroutePanel({ targetId }) {
 
   return (
     <div className="chart-card" style={{ marginTop: 14 }}>
-      <div className="tr-head" onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="tr-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="tr-sub" style={{ margin: 0 }}>{open ? '▾' : '▸'} Traceroute</span>
         {ranAt && <span className="muted" style={{ fontSize: 11 }}>{tr.data.method ? `${METHOD[tr.data.method] || tr.data.method} · ` : ''}updated {fmtAgo(ranAt)}</span>}
-      </div>
+      </button>
 
       {tr.data?.as_path?.length > 0 && <div style={{ marginTop: 10 }}><AsPath path={tr.data.as_path} names={names} /></div>}
 
@@ -147,7 +147,7 @@ export default function TraceroutePanel({ targetId }) {
         <div style={{ marginTop: 12 }}>
           {!hops || hops.length === 0 ? (
             <div className="muted" style={{ fontSize: 12, padding: '4px 0' }}>
-              {tr.isLoading ? 'Loading…' : ranAt ? 'Traceroute returned no hops — the host may block probes, or will retry shortly.' : 'No traceroute data yet — the probe worker runs this automatically.'}
+              {tr.isLoading ? 'Loading…' : !tr.data ? "Couldn't load the traceroute." : ranAt ? 'Traceroute returned no hops — the host may block probes, or will retry shortly.' : 'No traceroute data yet — the probe worker runs this automatically.'}
             </div>
           ) : (<>
             {/* Only warn for traces the current engine recorded as incomplete. Older traces have no completeness
@@ -157,7 +157,7 @@ export default function TraceroutePanel({ targetId }) {
             {ecmpHops > 0 && <div className="tr-note info">{ecmpHops} hop{ecmpHops > 1 ? 's are' : ' is'} load-balanced across equal-cost paths. Differences between these routers are normal and are not counted as route changes.</div>}
             <HopTable hops={hops} />
           </>)}
-          <History targetId={targetId} currentRanAt={ranAt} />
+          <History targetId={targetId} />
         </div>
       )}
     </div>

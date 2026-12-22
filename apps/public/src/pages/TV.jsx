@@ -4,7 +4,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useSummary, useGroups, useIncidents, useGroupResults, useTargetResults, useTargetEvents } from '../hooks/useApi';
 import LatencyChart from '../components/LatencyChart';
 import StatusBadge from '../components/StatusBadge';
-import { fmtMs, fmtPct, fmtDuration, fmtAgo, effectiveStatus, worstStatus, latencyColor, lossColor } from '../lib';
+import { applyTheme, initialTheme } from '../components/ThemeToggle';
+import { fmtMs, fmtPct, fmtDuration, fmtAgo, effectiveStatus, staleSeconds, worstStatus, latencyColor, lossColor } from '../lib';
 
 /*
  * Wall-board mode:  /tv
@@ -17,7 +18,6 @@ import { fmtMs, fmtPct, fmtDuration, fmtAgo, effectiveStatus, worstStatus, laten
  */
 
 const DEFAULT_VIEWS = 'overview,groups,problems,latency,incidents';
-const STALE_AFTER = 180; // seconds without a fresh probe before the board warns
 
 function useNow(ms = 1000) {
   const [now, setNow] = useState(Date.now());
@@ -31,11 +31,11 @@ function Overview({ summary, groups }) {
   const s = summary;
   const allGood = s.offline === 0 && s.degraded === 0;
   const state = s.offline > 0 ? 'bad' : s.degraded > 0 ? 'warn' : 'good';
-  const spark = s.sparkline || [];
+  const waiting = s.total > 0 && s.unknown === s.total;
   // Robust scaling: a bucket with only a few targets reporting can be wildly off, and one needle
   // spike would flatten the whole line. Scale to the 3rd–97th percentile and clamp the rest.
   const spark_ = useMemo(() => {
-    const vals = spark.map((p) => p.latency_avg).filter((v) => v != null);
+    const vals = (s.sparkline || []).map((p) => p.latency_avg).filter((v) => v != null);
     if (vals.length < 3) return null;
     const sorted = [...vals].sort((x, y) => x - y);
     const q = (f) => sorted[Math.min(sorted.length - 1, Math.floor(f * (sorted.length - 1)))];
@@ -45,23 +45,24 @@ function Overview({ summary, groups }) {
     let lo = Math.min(q(0.03), med * 0.65), hi = Math.max(q(0.97), med * 1.35);
     if (hi - lo < 2) { lo -= 1; hi += 1; }
     const y = (v) => 40 - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * 38 - 1;
-    const pts = spark.map((p, i) => `${(i / (spark.length - 1)) * 100},${y(p.latency_avg ?? lo)}`).join(' ');
+    const pts = vals.map((v, i) => `${(i / (vals.length - 1)) * 100},${y(v)}`).join(' ');
     return { pts, lo, hi };
-  }, [spark]);
+  }, [s.sparkline]);
   const windows = s.maintenance_windows || [];
   return (
     <div className="tv-overview">
       {s.banner && <div className="tv-banner">{s.banner.text}</div>}
       {windows.map((w) => <div key={w.name + w.ends_at} className="tv-banner maint">Scheduled maintenance: {w.name}{w.scope_name ? ` (${w.scope_name})` : ''} until {new Date(w.ends_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>)}
-      <div className={`tv-hero ${state}`}>
+      <div className={`tv-hero ${waiting ? 'warn' : state}`}>
         <span className="tv-hero-dot" />
-        {allGood ? 'All systems operational' : s.offline > 0 ? `${s.offline} target${s.offline !== 1 ? 's' : ''} unreachable` : `${s.degraded} degraded`}
+        {waiting ? 'Waiting for the first results' : allGood ? 'All systems operational' : s.offline > 0 ? `${s.offline} target${s.offline !== 1 ? 's' : ''} unreachable` : `${s.degraded} degraded`}
       </div>
       <div className="tv-stats">
         <Stat label="Targets" value={s.total} />
         <Stat label="Online" value={s.online} cls="good" />
         <Stat label="Degraded" value={s.degraded} cls={s.degraded ? 'warn' : ''} />
         <Stat label="Offline" value={s.offline} cls={s.offline ? 'bad' : ''} />
+        {s.unknown > 0 && <Stat label="Not checked yet" value={s.unknown} />}
         {s.maintenance > 0 && <Stat label="Maintenance" value={s.maintenance} cls="maint" />}
       </div>
       {spark_ && (
@@ -251,21 +252,37 @@ function TVPlayer() {
   // Theme from the URL for this session only (a wall display shouldn't inherit someone's toggle)
   useEffect(() => {
     const t = params.get('theme');
-    if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+    if (t !== 'light' && t !== 'dark') return undefined;
+    applyTheme(t);
+    return () => applyTheme(initialTheme()); // give the viewer's own choice back on the way out
   }, [params]);
 
   // Auto-refresh faster than the normal pages, and pick up new deployments by reloading every 6 h
   useEffect(() => {
     const t = setInterval(() => qc.invalidateQueries(), 30_000);
-    const r = setTimeout(() => window.location.reload(), 6 * 3600_000);
-    return () => { clearInterval(t); clearTimeout(r); };
+    // Only reload when the server answers. Reloading into an outage would leave the wall on the browser's
+    // own error page until somebody walks up to it.
+    const loaded = Date.now();
+    const r = setInterval(async () => {
+      if (Date.now() - loaded < 6 * 3600_000) return;
+      try { if ((await fetch('/health', { cache: 'no-store' })).ok) window.location.reload(); } catch { /* try again next minute */ }
+    }, 60_000);
+    return () => { clearInterval(t); clearInterval(r); };
   }, [qc]);
 
   // Keep the screen awake where the browser allows it
   useEffect(() => {
-    let lock;
-    (async () => { try { lock = await navigator.wakeLock?.request('screen'); } catch { /* not available */ } })();
-    return () => { lock?.release?.().catch(() => {}); };
+    let lock, gone = false;
+    const acquire = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        lock = await navigator.wakeLock?.request('screen');
+        if (gone) lock?.release().catch(() => {});
+      } catch { /* not available */ }
+    };
+    acquire();
+    document.addEventListener('visibilitychange', acquire); // the browser drops the lock whenever the tab is hidden
+    return () => { gone = true; document.removeEventListener('visibilitychange', acquire); lock?.release().catch(() => {}); };
   }, []);
 
   const hasProblems = groups.some((g) => g.targets.some((t) => ['DOWN', 'DEGRADED'].includes(effectiveStatus(t))));
@@ -286,31 +303,42 @@ function TVPlayer() {
     return () => clearInterval(t);
   }, [paused, interval, scenes.length]);
 
-  // Keyboard + idle cursor
+  // Keyboard. One listener for the page's lifetime that calls the latest handler: re-binding it on every
+  // render loses a key press that itself causes a render, such as the one that wakes the idle display.
+  const onKey = useRef(null);
   useEffect(() => {
-    const onKey = (e) => {
+    onKey.current = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return; // Ctrl+F is find, not fullscreen
       if (e.key === 'ArrowRight') go(1);
       else if (e.key === 'ArrowLeft') go(-1);
       else if (e.key === ' ') { e.preventDefault(); setPaused((p) => !p); }
-      else if (e.key === 'f') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); }
+      else if (e.key === 'f') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); }
       else if (e.key === '?') setHelp((h) => !h);
       else if (e.key === 'e') navigate('/tv?setup=1');
       else if (e.key === 'Escape') setHelp(false);
     };
+  });
+  useEffect(() => {
+    const handler = (e) => onKey.current(e);
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, []);
+
+  // Hide the cursor and footer when nobody is touching it. Must run once: tied to every render, the
+  // clock and progress bar restarted the countdown several times a second and it never got there.
+  useEffect(() => {
     let idle;
     const wake = () => { setChrome(true); clearTimeout(idle); idle = setTimeout(() => setChrome(false), 4000); };
-    window.addEventListener('keydown', onKey); window.addEventListener('mousemove', wake); wake();
-    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('mousemove', wake); clearTimeout(idle); };
-  });
+    window.addEventListener('mousemove', wake); window.addEventListener('keydown', wake); wake();
+    return () => { window.removeEventListener('mousemove', wake); window.removeEventListener('keydown', wake); clearTimeout(idle); };
+  }, []);
 
-  const newest = groups.flatMap((g) => g.targets).reduce((m, t) => Math.max(m, t.last_checked || 0), 0);
-  const staleFor = newest ? Math.floor(now / 1000) - newest : null;
-  const stale = staleFor != null && staleFor > STALE_AFTER;
+  const staleFor = staleSeconds(groups, now);
   const failed = groupsQ.isError || summary.isError;
 
   return (
     <div className={`tv${chrome ? '' : ' idle'}`} style={{ '--tv-zoom': zoom }}>
-      {(stale || failed) && (
+      {(staleFor != null || failed) && (
         <div className="tv-stale" role="alert">
           {failed ? 'Cannot reach the Meridian server — showing the last data received' : `Data may be out of date — the last probe was ${fmtDuration(staleFor)} ago`}
         </div>
@@ -379,6 +407,7 @@ function TVSetup() {
 
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(SAVED) || 'null'); } catch { /* storage blocked */ }
+  if (!Array.isArray(saved?.views)) saved = null;
 
   const [playlist, setPlaylist] = useState(saved?.views || PRESETS[0].views);
   const [interval, setIntervalSec] = useState(saved?.interval || 20);

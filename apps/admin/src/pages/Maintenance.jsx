@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { useMaintenance, useGroups, useTargets, useMutate } from '../hooks/useApi';
+import LoadError from '../components/LoadError';
 import Toast from '../components/Toast';
 import { useToast } from '../hooks/useToast';
 import { useConfirm } from '../components/ConfirmDialog';
 import { fmtDateTime, fmtDuration, toLocalInput, fromLocalInput } from '../lib';
+import Field from '../components/Field';
+import Modal from '../components/Modal';
 
 const REPEAT = { none: 'One-off', daily: 'Repeats daily', weekly: 'Repeats weekly' };
 
@@ -20,6 +23,7 @@ function WindowModal({ initial, groups, targets, onSave, onClose }) {
   async function submit(e) {
     e.preventDefault();
     setError('');
+    if (fromLocalInput(form.ends_at) <= fromLocalInput(form.starts_at)) { setError('The end must be after the start'); return; }
     const body = {
       name: form.name,
       scope: form.scope,
@@ -36,55 +40,50 @@ function WindowModal({ initial, groups, targets, onSave, onClose }) {
   }
 
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal">
-        <div className="modal-title">{initial?.id ? 'Edit maintenance window' : 'Schedule maintenance'}</div>
-        <form onSubmit={submit}>
-          {error && <div className="error-msg">{error}</div>}
-          <div className="field"><label>Name</label><input autoFocus required value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Core switch firmware upgrade" maxLength={100} /></div>
-          <div className="field">
-            <label>Applies to</label>
-            <select value={form.scope} onChange={(e) => { set('scope', e.target.value); set('scope_id', ''); }}>
-              <option value="all">Everything</option>
-              <option value="group">One group</option>
-              <option value="target">One target</option>
+    <Modal title={initial?.id ? 'Edit maintenance window' : 'Schedule maintenance'} onClose={onClose}>
+      <form onSubmit={submit}>
+        {error && <div className="error-msg" role="alert">{error}</div>}
+        <Field label="Name"><input autoFocus required value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Core switch firmware upgrade" maxLength={100} /></Field>
+        <Field label="Applies to">
+          <select value={form.scope} onChange={(e) => { set('scope', e.target.value); set('scope_id', ''); }}>
+            <option value="all">Everything</option>
+            <option value="group">One group</option>
+            <option value="target">One target</option>
+          </select>
+        </Field>
+        {form.scope === 'group' && (
+          <Field label="Group">
+            <select required value={form.scope_id} onChange={(e) => set('scope_id', e.target.value)}>
+              <option value="">— select —</option>
+              {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </select>
-          </div>
-          {form.scope === 'group' && (
-            <div className="field"><label>Group</label>
-              <select required value={form.scope_id} onChange={(e) => set('scope_id', e.target.value)}>
-                <option value="">— select —</option>
-                {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-              </select>
-            </div>
-          )}
-          {form.scope === 'target' && (
-            <div className="field"><label>Target</label>
-              <select required value={form.scope_id} onChange={(e) => set('scope_id', e.target.value)}>
-                <option value="">— select —</option>
-                {targets.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.group_name})</option>)}
-              </select>
-            </div>
-          )}
-          <div className="grid-2">
-            <div className="field"><label>Starts</label><input type="datetime-local" required value={form.starts_at} onChange={(e) => set('starts_at', e.target.value)} /></div>
-            <div className="field"><label>Ends</label><input type="datetime-local" required value={form.ends_at} onChange={(e) => set('ends_at', e.target.value)} /></div>
-          </div>
-          <div className="field">
-            <label>Repeat</label>
-            <select value={form.repeat} onChange={(e) => set('repeat', e.target.value)}>
-              <option value="none">Just once</option>
-              <option value="daily">Every day at this time</option>
-              <option value="weekly">Every week at this time</option>
+          </Field>
+        )}
+        {form.scope === 'target' && (
+          <Field label="Target">
+            <select required value={form.scope_id} onChange={(e) => set('scope_id', e.target.value)}>
+              <option value="">— select —</option>
+              {targets.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.group_name})</option>)}
             </select>
-          </div>
-          <div className="modal-actions">
-            <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
-            <button type="submit" disabled={mut.isPending}>{mut.isPending ? 'Saving…' : 'Save'}</button>
-          </div>
-        </form>
-      </div>
-    </div>
+          </Field>
+        )}
+        <div className="grid-2">
+          <Field label="Starts"><input type="datetime-local" required value={form.starts_at} onChange={(e) => set('starts_at', e.target.value)} /></Field>
+          <Field label="Ends"><input type="datetime-local" required value={form.ends_at} onChange={(e) => set('ends_at', e.target.value)} /></Field>
+        </div>
+        <Field label="Repeat">
+          <select value={form.repeat} onChange={(e) => set('repeat', e.target.value)}>
+            <option value="none">Just once</option>
+            <option value="daily">Every day at this time</option>
+            <option value="weekly">Every week at this time</option>
+          </select>
+        </Field>
+        <div className="modal-actions">
+          <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
+          <button type="submit" disabled={mut.isPending}>{mut.isPending ? 'Saving…' : 'Save'}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -166,6 +165,8 @@ export default function Maintenance() {
         <button onClick={() => setEditing({})}>+ Schedule maintenance</button>
       </div>
 
+      <LoadError query={windows} what="maintenance windows" />
+
       <p className="muted" style={{ marginBottom: 20, maxWidth: 720 }}>
         During a maintenance window alerts are held back and affected targets show as <em>Maintenance</em> on the public dashboard.
         If a target is still down when the window ends you'll be notified then. Probing and charts carry on as normal.
@@ -188,7 +189,7 @@ export default function Maintenance() {
       )}
       <div className="card" style={{ marginBottom: 24 }}>
         <h2 className="card-title">Upcoming</h2>
-        {upcoming.length ? table(upcoming) : <p className="muted">Nothing scheduled.</p>}
+        {upcoming.length ? table(upcoming) : <p className="muted">{windows.data ? 'Nothing scheduled.' : 'Unknown'}</p>}
       </div>
       {past.length > 0 && (
         <div className="card">

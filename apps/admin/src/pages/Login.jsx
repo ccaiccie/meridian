@@ -76,7 +76,7 @@ export default function Login() {
     e.preventDefault();
     handle('/api/admin/auth/login/2fa', { challenge, code }, (data) => {
       if (data.recovery_codes_remaining != null) {
-        sessionStorage.setItem('meridian_recovery_left', String(data.recovery_codes_remaining));
+        try { sessionStorage.setItem('meridian_recovery_left', String(data.recovery_codes_remaining)); } catch { /* storage blocked */ }
       }
       done();
     }).then(() => setCode(''));
