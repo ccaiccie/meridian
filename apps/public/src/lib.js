@@ -69,6 +69,19 @@ export function lossColor(pct) {
   return 'var(--danger)';
 }
 
+// Top of the axis on the small cards. One delayed packet can be 50 times the normal latency; scaled to it,
+// everything else is a flat line. So the axis follows the range nearly all probes stay within, and always
+// fits the main line. Returns null when nothing sticks out (the chart then picks its own axis).
+export function cardCeiling(rows) {
+  const highs = rows.map((r) => r.max ?? r.mid).filter((v) => v != null).sort((a, b) => a - b);
+  if (highs.length < 20) return null;
+  const line = Math.max(...rows.map((r) => r.mid ?? 0));
+  const want = Math.max(line * 1.1, highs[Math.floor((highs.length - 1) * 0.95)] * 1.3);
+  if (highs[highs.length - 1] <= want * 1.2) return null;
+  const unit = 10 ** Math.floor(Math.log10(want));
+  return [1, 1.2, 1.6, 2, 3, 4, 5, 6, 8, 10].find((n) => n * unit >= want) * unit;
+}
+
 // Seconds since the newest probe if that is suspiciously long ago (the probe worker has probably stopped),
 // else null. The most frequently probed target sets the limit, so a site that probes every 5 minutes
 // isn't told its data is old after 3.

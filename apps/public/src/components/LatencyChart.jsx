@@ -3,7 +3,7 @@ import {
   ComposedChart, Area, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
   ReferenceArea, ReferenceLine, useXAxisScale, usePlotArea,
 } from 'recharts';
-import { fmtTs } from '../lib';
+import { cardCeiling, fmtTs } from '../lib';
 
 const ACCENT = '#7b61ff';
 const WARM = '#f59e0b';
@@ -59,8 +59,8 @@ function Tip({ active, payload, isDns }) {
       {d.lost ? (
         <div style={{ color: 'var(--danger)' }}>{isDns ? 'Lookup failed' : '100% packet loss'}</div>
       ) : (<>
-        <div><span>{isDns ? 'DNS time' : 'Average'}</span><b>{f(d.avg)}</b></div>
         {d.p50 != null && <div><span>Median</span><b>{f(d.p50)}</b></div>}
+        <div><span>{isDns ? 'DNS time' : 'Average'}</span><b>{f(d.avg)}</b></div>
         {d.p95 != null && <div><span>95th percentile</span><b>{f(d.p95)}</b></div>}
         {!isDns && d.min != null && <div><span>Min / Max</span><b>{f(d.min)} – {f(d.max)}</b></div>}
         {d.loss > 0 && <div style={{ color: 'var(--warning)' }}><span>Loss</span><b>{d.loss.toFixed(0)}%</b></div>}
@@ -70,7 +70,7 @@ function Tip({ active, payload, isDns }) {
 }
 
 /**
- * Smokeping-style latency chart: average line over a min→max band, 95th percentile, loss bars,
+ * Smokeping-style latency chart: median line over a min→max band, 95th percentile, loss bars,
  * and (on the detail page) outages, maintenance windows and route changes drawn on the timeline.
  * One component serves both the 88px group-card sparkline and the full chart.
  */
@@ -85,9 +85,12 @@ export default function LatencyChart({
     const failed = isDns && d.dns_success === 0;
     const min = isDns || lost ? null : d.latency_min;
     const max = isDns || lost ? null : d.latency_max;
+    const avg = isDns ? (failed ? null : d.dns_time) : lost ? null : d.latency_avg;
     return {
       ts: d.timestamp,
-      avg: isDns ? (failed ? null : d.dns_time) : lost ? null : d.latency_avg,
+      avg,
+      // The line. A median ignores one slow packet out of ten, which an average doesn't; single-shot probes have no median
+      mid: isDns || lost ? avg : d.latency_p50 ?? avg,
       p50: isDns || lost ? null : d.latency_p50,
       p95: isDns || lost ? null : d.latency_p95,
       band: min != null && max != null ? [min, max] : null,
@@ -103,6 +106,7 @@ export default function LatencyChart({
   }
 
   const hasP95 = !mini && !isDns && rows.some((r) => r.p95 != null);
+  const ceiling = mini ? cardCeiling(rows) : null;
   const xDomain = zoom ? zoom : ['dataMin', 'dataMax'];
   const lo = rows[0].ts, hi = rows[rows.length - 1].ts;
   const clampX = (v) => Math.min(Math.max(v, lo), hi);
@@ -130,8 +134,9 @@ export default function LatencyChart({
           tickCount={mini ? 3 : 5} tickFormatter={(v) => (mini ? `${v}ms` : `${v}`)} unit={mini ? undefined : 'ms'}
           scale={scaleMode === 'log' ? 'log' : 'linear'}
           // linear: honest zero baseline · fit: zoom the Y axis to the data so small changes are visible · log: wide-ranging data
-          domain={scaleMode === 'log' ? [0.1, 'auto'] : scaleMode === 'fit' ? [(min) => Math.max(0, Math.floor(min * 0.9)), (max) => Math.ceil(max * 1.05)] : [0, 'auto']}
-          allowDataOverflow={scaleMode !== 'linear'}
+          domain={scaleMode === 'log' ? [0.1, 'auto'] : scaleMode === 'fit' ? [(min) => Math.max(0, Math.floor(min * 0.9)), (max) => Math.ceil(max * 1.05)] : [0, ceiling ?? 'auto']}
+          ticks={ceiling ? [ceiling / 2, ceiling] : undefined}
+          allowDataOverflow={scaleMode !== 'linear' || ceiling != null}
         />
         <Tooltip content={<Tip isDns={isDns} />} isAnimationActive={false} />
 
@@ -150,7 +155,7 @@ export default function LatencyChart({
         {hasP95 && (
           <Line type="monotone" dataKey="p95" stroke={WARM} strokeWidth={1} strokeDasharray="4 3" dot={false} connectNulls={false} isAnimationActive={false} activeDot={false} />
         )}
-        <Line type="monotone" dataKey="avg" stroke={ACCENT} dot={false} strokeWidth={mini ? 1.5 : 2} connectNulls={false} isAnimationActive={false} />
+        <Line type="monotone" dataKey="mid" stroke={ACCENT} dot={false} strokeWidth={mini ? 1.5 : 2} connectNulls={false} isAnimationActive={false} />
 
         {!mini && events?.route_changes?.map((r, i) => (
           r.at >= lo && r.at <= hi

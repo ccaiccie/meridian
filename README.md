@@ -86,7 +86,7 @@ Modern network latency monitoring — a spiritual successor to SmokePing.
 - **Notifications** — PagerDuty, Opsgenie, Pushover, ntfy, Slack, Discord, Microsoft Teams, Gotify, Telegram and generic webhooks, with retries, per-channel group filters and live delivery status. Chat channels batch alert floods into one digest while paging channels still page for every outage
 - **Two-factor authentication** (TOTP) with recovery codes, self-service password change, and an admin **audit log**
 - **Prometheus `/metrics`** endpoint, embeddable **status badges**, an **Atom feed** of incidents, and CSV export of any chart range
-- **Richer charts** — one chart with average, min–max band, 95th percentile, packet-loss bars, and outages, maintenance windows and route changes drawn on the timeline; linear / fit / log scale and drag-to-zoom
+- **Richer charts** — one chart with the median, min–max band, 95th percentile, packet-loss bars, and outages, maintenance windows and route changes drawn on the timeline; linear / fit / log scale and drag-to-zoom
 - **Private groups and targets** — monitor internal infrastructure without it ever appearing on the public dashboard, API, feed or badges
 - **Routing page** (`/routing`) — which carriers and peers your traffic actually leaves through, how concentrated that is, and which regions depend on which carrier, derived from your own traceroutes
 - **TV / wall-board mode** (`/tv`) — pick the scenes and groups, press Play: auto-rotating, chrome-free, with a stale-data warning
@@ -204,6 +204,19 @@ sudo env PATH=$PATH pm2 startup systemd -u meridian --hp /home/meridian
 ```
 
 The checkout must be somewhere that user can reach (not under `/root`), and Node and PM2 must be installed system-wide rather than through root's nvm. From then on run `scripts/upgrade.sh` as that user.
+
+---
+
+## Spikes on every target at once
+
+One tall spike on one target is usually a single slow packet. It shows in the shaded min–max band; the line is the median of the probe's packets, so it stays put.
+
+If the line itself jumps on **many targets at the same moment**, the cause is on Meridian's side: the server, or the internet link it uses. Look for something scheduled at those times:
+
+- a speed test, large download, or off-site backup filling the link (typical signs: 10+ ms extra and a little packet loss, for one or two probes)
+- on Proxmox, backup jobs (**Datacenter → Backup**) and replication on that node, or another guest using all of its CPU or disk
+
+Inside the container, `cat /sys/fs/cgroup/cpu.stat` shows whether its CPU limit is being hit: if `nr_throttled` keeps rising, give the container another core or remove its CPU limit. On the Proxmox host, `pct set <id> --cpuunits 500` favours it over busier guests.
 
 ---
 

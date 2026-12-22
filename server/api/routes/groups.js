@@ -106,7 +106,7 @@ module.exports = async function groupRoutes(app) {
     for (const tid of ids) {
       // Only what the sparkline needs (the full rows carry errors, IPs, ids…)
       targets[tid] = buildResultsQuery(db, tid, range.data).map((d) => ({
-        timestamp: d.timestamp, latency_min: r2(d.latency_min), latency_avg: r2(d.latency_avg),
+        timestamp: d.timestamp, latency_min: r2(d.latency_min), latency_avg: r2(d.latency_avg), latency_p50: r2(d.latency_p50),
         latency_max: r2(d.latency_max), packet_loss: d.packet_loss, dns_time: r2(d.dns_time),
       }));
     }

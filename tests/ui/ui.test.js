@@ -119,7 +119,7 @@ test('target page: chart overlays, AS path, route-change history and tools', asy
   await page.goto(P(`/target/${ids.t[0]}?range=24h`)); await page.waitForSelector('.recharts-area-area');
   await page.waitForSelector('.recharts-reference-line', { state: 'attached', timeout: 10000 }); // route-change marker (an SVG <g> has no box, so it is never "visible")
   assert.ok(await page.locator('.recharts-reference-area').count() >= 2, 'outage and maintenance shading');
-  assert.ok(await page.locator('.recharts-line').count() >= 2, 'average and 95th percentile lines');
+  assert.ok(await page.locator('.recharts-line').count() >= 2, 'median and 95th percentile lines');
   await page.waitForSelector('.aspath .aschip');
   assert.ok((await page.textContent('.aspath')).includes('AS4637'));
   await page.click('text=Traceroute'); await page.waitForSelector('table');
