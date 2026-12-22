@@ -194,7 +194,8 @@ sudo ufw enable
 Only ICMP/TCP traceroute needs special rights, and those can be given to the `traceroute` program instead of to all of Meridian. To move an existing root install to its own user:
 
 ```bash
-pm2 delete meridian-api meridian-admin meridian-probe && pm2 save   # as root: stop the old processes
+pm2 delete meridian-api meridian-admin meridian-probe   # as root: stop the old processes
+pm2 save --force                                                    # and forget them, or they come back at the next reboot
 sudo useradd --system --create-home --shell /bin/bash meridian
 sudo chown -R meridian:meridian /path/to/meridian                   # the code, .env and data/
 sudo setcap cap_net_raw+ep "$(readlink -f "$(which traceroute)")"   # again after a traceroute package upgrade

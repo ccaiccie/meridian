@@ -90,10 +90,13 @@ on_error() {
     echo ""
     echo "To go back to the version you had:"
     echo "  cd $REPO_DIR"
+    echo "  pm2 stop ${APPS[*]}"
     echo "  git reset --hard $OLD_COMMIT"
     if [[ -n "$DB_BACKUP" ]]; then
       echo "  # restore the database copied before the upgrade:"
       echo "  cp '$DB_BACKUP' '$DB_PATH' && rm -f '$DB_PATH-wal' '$DB_PATH-shm'"
+      # Writes that hadn't reached the main file yet are in the copied -wal; without it they'd be lost
+      if [[ -f "$DB_BACKUP-wal" ]]; then echo "  cp '$DB_BACKUP-wal' '$DB_PATH-wal'"; fi
     fi
     echo "  npm ci && npm run build"
     echo "  pm2 restart ecosystem.config.js --update-env"
