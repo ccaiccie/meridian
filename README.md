@@ -88,7 +88,7 @@ Modern network latency monitoring — a spiritual successor to SmokePing.
 - **Prometheus `/metrics`** endpoint, embeddable **status badges**, an **Atom feed** of incidents, and CSV export of any chart range
 - **Richer charts** — one chart with the median, min–max band, 95th percentile, packet-loss bars, and outages, maintenance windows and route changes drawn on the timeline; linear / fit / log scale and drag-to-zoom
 - **Private groups and targets** — monitor internal infrastructure without it ever appearing on the public dashboard, API, feed or badges
-- **Routing page** (`/routing`) — which carriers and peers your traffic actually leaves through, how concentrated that is, and which regions depend on which carrier, derived from your own traceroutes
+- **Routing page** (`/routing`) — which carriers and peers your traffic actually leaves through, how concentrated that is, and which regions depend on which carrier, derived from your own traceroutes. A globe draws every path through the cities it passes, with filters by carrier, region and direct/transit; cities are read from router names, so they are a best guess. Set where the server is under Settings → Data
 - **TV / wall-board mode** (`/tv`) — pick the scenes and groups, press Play: auto-rotating, chrome-free, with a stale-data warning
 - **90-day availability bars**, light/dark theme, and a mobile-friendly public dashboard
 - **Config import/export** — backup and restore all groups and targets as JSON (import merges by default and never deletes history unless you pick *Replace*)

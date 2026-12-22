@@ -300,6 +300,46 @@ test('routing page: carriers, direct peering and per-region split', async (t) =>
   assert.deepEqual(page.errors, []);
 });
 
+test('routing page: globe, filters and path details', async (t) => {
+  if (!guard(t)) return;
+  // Its own target, gone again afterwards: a trace with router names, Auckland to Los Angeles through Sydney
+  const db = new (require('better-sqlite3'))(env.DATABASE_PATH);
+  db.pragma('foreign_keys = ON');
+  const far = Number(db.prepare("INSERT INTO targets (group_id, name, host, probe_type) VALUES (?, '[US/CA] Globe - Los Angeles', '192.0.2.77', 'icmp')").run(ids.g).lastInsertRowid);
+  t.after(() => { db.prepare('DELETE FROM targets WHERE id = ?').run(far); db.close(); });
+  const hop = (n, asn, rdns, ms) => ({ hop: n, ip: `198.51.100.${n}`, ips: [], rtts: [ms], hidden: false, timeout: false, rdns, asn });
+  db.prepare("INSERT INTO traceroute_cache (target_id, result_json, ran_at, as_path_json, method, complete) VALUES (?, ?, unixepoch(), ?, 'icmp', 1)").run(far,
+    JSON.stringify([hop(1, 55850, null, 1), hop(2, 4637, 'ae1.syd-core1.net.example.net', 25), hop(3, 15169, 'ae7.lax04.net.example.net', 140)]), JSON.stringify({ path: [55850, 4637, 15169] }));
+  db.prepare("INSERT OR IGNORE INTO asn_info (asn, name, cc, fetched_at) VALUES (55850, 'MERCURY - Mercury NZ Limited, NZ', 'NZ', unixepoch())").run();
+  const page = await newPage();
+  await page.goto(P('/routing')); await page.waitForSelector('.globe canvas');
+  const rows = () => page.locator('.path-item').count();
+  const all = await rows();
+  assert.ok(all >= 3);
+
+  await page.waitForFunction(() => { const c = document.querySelector('.globe canvas'); return c.width > 100 && c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data[3] > 0; });
+
+  await page.getByRole('button', { name: 'Direct', exact: true }).click();
+  assert.ok(await rows() < all, 'the type filter narrows the list');
+  assert.match(page.url(), /type=direct/, 'filters can be shared as a link');
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  assert.equal(await rows(), all);
+
+  await page.getByLabel('Search paths').fill('globe los');
+  assert.equal(await rows(), 1);
+  await page.locator('.path-item').click();
+  const detail = await page.textContent('.path-detail');
+  assert.match(detail, /Auckland.*Sydney.*Los Angeles/s, 'the cities on the way, in order');
+  assert.match(detail, /AS4637/);
+  assert.equal(await page.locator('.path-link').getAttribute('href'), `/target/${far}`);
+  await page.getByRole('button', { name: 'All paths' }).click();
+  assert.equal(await page.locator('.path-detail').count(), 0);
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false, 'fits a phone');
+  assert.deepEqual(page.errors, []);
+});
+
 async function signedIn() {
   const page = await newPage();
   await page.goto(A('/login')); await page.fill('#u', 'ui-admin'); await page.fill('#p', 'ui-password-1234'); await page.click('button[type=submit]');
