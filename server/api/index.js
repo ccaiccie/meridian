@@ -3,8 +3,8 @@
 require('dotenv').config({ quiet: true });
 const path = require('path');
 const fastify = require('fastify');
-const { closeDb, requireSchema } = require('../db/db');
-const { trustedProxies } = require('../shared/proxy');
+const { getDb, closeDb, requireSchema } = require('../db/db');
+const { trustedProxies, clientKey } = require('../shared/proxy');
 
 const app = fastify({
   logger: {
@@ -28,6 +28,7 @@ const behindCloudflare = process.env.TRUST_CF_HEADERS === 'true';
 
 async function start() {
   requireSchema();
+  getDb().pragma('query_only = ON'); // the internet-facing process only ever reads; make SQLite enforce it
 
   // Security headers
   await app.register(require('@fastify/helmet'), {
@@ -45,8 +46,9 @@ async function start() {
         frameAncestors: ["'none'"],     // prevent clickjacking via iframes
         baseUri: ["'self'"],            // prevent base-tag injection
         formAction: ["'self'"],
-        // handled by Cloudflare Tunnel. This directive would force the
-        // browser to reload assets over HTTPS and break LAN access.
+        // Helmet adds this one by default. HTTPS is handled by Cloudflare Tunnel; the directive would
+        // force the browser to load assets over HTTPS and break LAN access.
+        upgradeInsecureRequests: null,
       },
     },
     hidePoweredBy: true,
@@ -68,7 +70,7 @@ async function start() {
   await app.register(require('@fastify/rate-limit'), {
     max: 600,
     timeWindow: '1 minute',
-    keyGenerator: (req) => req.ip,
+    keyGenerator: (req) => clientKey(req.ip),
     errorResponseBuilder: (_req, context) => ({
       statusCode: 429,
       error: 'Too many requests',

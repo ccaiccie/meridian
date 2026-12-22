@@ -144,12 +144,12 @@ test('traceroute completeness notice: only for new-engine incomplete traces, nev
   assert.deepEqual(page.errors, []);
 });
 
-test('sidebar: Incidents, Routing and TV mode sit together at the top, above the groups', async (t) => {
+test('sidebar: Overview, Incidents, Routing and TV mode sit together at the top, above the groups', async (t) => {
   if (!guard(t)) return;
   const page = await newPage();
   await page.goto(P('/')); await page.waitForSelector('.sidebar-nav-link');
   const links = await page.$$eval('.left-sidebar .sidebar-nav-link', (els) => els.map((e) => e.textContent.trim()));
-  assert.deepEqual(links, ['Incidents', 'Routing', 'TV mode ↗']);
+  assert.deepEqual(links, ['Overview', 'Incidents', 'Routing', 'TV mode ↗']);
   const order = await page.evaluate(() => {
     const tv = [...document.querySelectorAll('.sidebar-nav-link')].find((e) => /TV mode/.test(e.textContent));
     const firstGroup = document.querySelector('.sidebar-group-row');
@@ -189,7 +189,7 @@ test('admin: sign in, dashboard, Bulk Add modal opens (regression), settings tab
   await page.goto(A('/settings?tab=alerting')); await page.click('text=+ Add channel'); await page.waitForSelector('.modal');
   const types = await page.$$eval('.modal select option', (o) => o.map((x) => x.textContent));
   for (const n of ['PagerDuty', 'Pushover', 'Opsgenie']) assert.ok(types.includes(n), n);
-  await page.keyboard.press('Escape'); await page.click('.overlay', { position: { x: 4, y: 4 } }).catch(() => {});
+  await page.keyboard.press('Escape'); await page.waitForSelector('.modal', { state: 'detached' });
   await page.goto(A('/settings?tab=account')); await page.waitForSelector('text=Set up two-factor authentication');
   await page.click('text=Set up two-factor authentication');
   await page.fill('form:has-text("Confirm your password") input', 'ui-password-1234'); await page.click('button:text-is("Continue")');
@@ -297,5 +297,172 @@ test('routing page: carriers, direct peering and per-region split', async (t) =>
   assert.ok(clipped <= 1, `the carrier table must fit its panel (columns were being pushed off the right edge: ${clipped}px overflow)`);
   assert.ok(await page.locator('.route-table th:nth-child(4)').isVisible(), 'the Targets column must be visible, not pushed off-screen');
   assert.ok(!body.includes('Private Lab'));
+  assert.deepEqual(page.errors, []);
+});
+
+async function signedIn() {
+  const page = await newPage();
+  await page.goto(A('/login')); await page.fill('#u', 'ui-admin'); await page.fill('#p', 'ui-password-1234'); await page.click('button[type=submit]');
+  await page.waitForSelector('.tiles');
+  return page;
+}
+const fail = (status = 500) => (r) => r.fulfill({ status, contentType: 'application/json', body: '{"error":"boom"}' });
+
+test('admin: a failed request is never shown as "all clear", and a server hiccup does not sign you out', async (t) => {
+  if (!guard(t)) return;
+  const page = await signedIn();
+  await page.route('**/api/admin/incidents*', fail());
+  await page.goto(A('/')); await page.waitForSelector('.load-error');
+  assert.ok(!/All clear/.test(await page.textContent('.main')), 'unknown is not "all clear"');
+  await page.goto(A('/incidents')); await page.waitForSelector('.load-error');
+  assert.ok(!/No open incidents|Everything is reachable/.test(await page.textContent('.main')));
+  await page.route('**/api/admin/auth/me', fail(502));
+  await page.goto(A('/targets')); await page.waitForSelector('.load-error');
+  assert.match(page.url(), /\/targets$/, 'still signed in, so not sent to the login page');
+});
+
+test('admin: dialogs keep what was typed, are labelled, and use the configured defaults', async (t) => {
+  if (!guard(t)) return;
+  const page = await signedIn();
+  await page.goto(A('/targets')); await page.click('text=+ New Target'); await page.waitForSelector('.modal');
+  const expected = await page.evaluate(() => fetch('/api/admin/settings').then((r) => r.json()));
+  assert.equal(await page.inputValue('.modal >> label:text-is("Interval (seconds)") + input'), String(expected.default_probe_interval));
+  assert.equal(await page.inputValue('.modal >> label:text-is("Packets per probe") + input'), String(expected.default_packet_count));
+  const unlabelled = await page.$$eval('.modal input, .modal select, .modal textarea', (els) => els.filter((e) => !e.getAttribute('aria-label') && !e.labels[0]?.textContent.trim()).length);
+  assert.equal(unlabelled, 0);
+  assert.equal(await page.evaluate(() => document.activeElement?.labels?.[0]?.textContent), 'Name', 'focus starts in the form');
+
+  // Selecting text and letting go outside the box used to close the form and lose the input
+  await page.fill('.modal input >> nth=0', 'half-typed');
+  const box = await page.locator('.modal input').first().boundingBox();
+  await page.mouse.move(box.x + 60, box.y + 10); await page.mouse.down(); await page.mouse.move(5, box.y + 10, { steps: 4 }); await page.mouse.up();
+  assert.equal(await page.inputValue('.modal input >> nth=0'), 'half-typed');
+  await page.mouse.click(5, 5); await page.waitForSelector('.modal', { state: 'detached' });
+
+  // Focus starts on Cancel, so a stray Enter deletes nothing; Escape closes only the confirmation
+  const before = await page.locator('tbody tr').count();
+  await page.click('tr:has-text("Charlie") >> text=Delete'); await page.waitForSelector('.modal');
+  await page.keyboard.press('Enter'); await page.waitForSelector('.modal', { state: 'detached' });
+  assert.equal(await page.locator('tbody tr').count(), before);
+  assert.deepEqual(page.errors, []);
+});
+
+test('admin: bulk actions only touch ticked rows that are on screen', async (t) => {
+  if (!guard(t)) return;
+  const page = await signedIn();
+  let status = 'DOWN';
+  await page.route('**/api/admin/targets', async (route) => {
+    const res = await route.fetch(); const body = await res.json();
+    for (const x of body) x.status = x.name === 'Alpha' ? status : x.name === 'Bravo' ? 'DOWN' : 'UP';
+    await route.fulfill({ response: res, json: body });
+  });
+  const changed = [];
+  await page.route('**/api/admin/targets/*/enabled', (r) => { changed.push(Number(r.request().url().match(/targets\/(\d+)/)[1])); return r.fulfill({ json: { ok: true } }); });
+  await page.goto(A('/targets')); await page.waitForSelector('tbody tr');
+  await page.click('button:text-is("DOWN")'); await page.check('input[aria-label="Select all"]');
+  await page.waitForSelector('button:text-is("Disable 2")');
+  status = 'UP'; // Alpha recovers and drops out of the filtered list while still ticked
+  await page.click('tr:has-text("Bravo") .toggle'); // any change refreshes the list
+  await page.waitForSelector('button:text-is("Disable 1")');
+  changed.length = 0;
+  await page.click('button:text-is("Disable 1")'); await page.waitForSelector('.toast-success');
+  assert.deepEqual(changed, [ids.t[1]]);
+});
+
+test('admin: a file that is not a config export is refused, unknown pages say so', async (t) => {
+  if (!guard(t)) return;
+  const page = await signedIn();
+  await page.goto(A('/settings?tab=data')); await page.waitForSelector('text=Import config');
+  await page.setInputFiles('input[type=file]', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"groups":{"a":1}}') });
+  await page.waitForSelector('.toast-error'); // used to blank the whole panel
+  assert.equal(await page.locator('.modal').count(), 0);
+  await page.goto(A('/nope')); await page.waitForSelector('text=Page not found');
+  assert.deepEqual(page.errors, []);
+});
+
+test('admin: no table hides anything off to the side, on a desktop, tablet or phone', async (t) => {
+  if (!guard(t)) return;
+  const page = await signedIn();
+  for (const p of ['/', '/targets', '/groups', '/incidents', '/maintenance', '/settings?tab=users', '/settings?tab=audit']) {
+    await page.goto(A(p)); await page.waitForLoadState('networkidle');
+    for (const width of [1280, 1024, 900, 821, 820, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      // People's fonts differ in width: leave room for a wider one
+      if (width === 390) await page.addStyleTag({ content: '.stack td { letter-spacing: 0.06em; }' });
+      const over = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('.main, .table-wrap')].map((e) => e.scrollWidth - e.clientWidth).filter((n) => n > 1));
+      assert.deepEqual(over, [], `${p} at ${width}px`);
+    }
+  }
+  assert.deepEqual(page.errors, []);
+});
+
+test('admin: a dashboard tile opens the matching targets, and Back keeps the filter', async (t) => {
+  if (!guard(t)) return;
+  const page = await signedIn();
+  await page.route('**/api/admin/targets', async (route) => {
+    const res = await route.fetch(); const body = await res.json();
+    // Bravo is switched off and Charlie is in maintenance: neither counts as down on the tile, so neither may be listed
+    for (const x of body) { x.status = 'DOWN'; x.enabled = x.name === 'Bravo' ? 0 : 1; x.in_maintenance = x.name !== 'Alpha'; }
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.goto(A('/')); await page.click('.tile:has-text("Down"):has-text("1")');
+  await page.waitForSelector('tbody tr'); assert.equal(await page.locator('tbody tr').count(), 1);
+  assert.match(await page.textContent('tbody tr'), /Alpha/);
+  await page.click('.nav-link:has-text("Groups")'); await page.waitForSelector('h1:text-is("Groups")'); await page.goBack();
+  await page.waitForSelector('button[aria-pressed="true"]:text-is("DOWN")');
+  await page.click('text=Clear filters'); await page.waitForSelector('tr:has-text("Bravo")');
+  assert.deepEqual(page.errors, []);
+});
+
+test('public: lists fit a phone and a small tablet', async (t) => {
+  if (!guard(t)) return;
+  const page = await newPage();
+  for (const p of ['/', '/incidents', '/routing', `/group/${ids.g}?view=list`]) {
+    await page.goto(P(p)); await page.waitForLoadState('networkidle');
+    for (const width of [1061, 900, 821, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      const over = await page.evaluate(() => [...document.querySelectorAll('.content-area, .panel, .panel > div')].map((e) => e.scrollWidth - e.clientWidth).filter((n) => n > 1));
+      assert.deepEqual(over, [], `${p} at ${width}px`);
+    }
+  }
+});
+
+test('public: server errors are not reported as "not found", and an unprobed site does not claim to be fine', async (t) => {
+  if (!guard(t)) return;
+  const [a, b, c, d] = await Promise.all([newPage(), newPage(), newPage(), newPage()]);
+  await a.route('**/api/v1/targets/*', fail()); await a.goto(P(`/target/${ids.t[0]}`));
+  await b.route('**/api/v1/groups', fail()); await b.goto(P(`/group/${ids.g}`));
+  await c.goto(P('/target/999999'));
+  await d.route('**/api/v1/summary', async (route) => { const res = await route.fetch(); const j = await res.json(); await route.fulfill({ response: res, json: { ...j, online: 0, unknown: j.total } }); });
+  await d.goto(P('/')); await d.waitForSelector('.overall');
+  assert.match(await d.textContent('.overall'), /Waiting for the first results/);
+  for (const [p, re] of [[a, /Failed to load/], [b, /Failed to load/], [c, /Target not found/]]) {
+    await p.waitForSelector('.error-state', { timeout: 15000 }); assert.match(await p.textContent('.error-state'), re);
+  }
+});
+
+test('public: zoom stays with its target, and the traceroute panel works from the keyboard', async (t) => {
+  if (!guard(t)) return;
+  const page = await newPage();
+  await page.goto(P(`/target/${ids.t[0]}`)); await page.waitForSelector('.recharts-area-area');
+  const r = await page.locator('.recharts-surface').first().boundingBox();
+  await page.mouse.move(r.x + 200, r.y + 100); await page.mouse.down(); await page.mouse.move(r.x + 400, r.y + 100, { steps: 6 }); await page.mouse.up();
+  await page.waitForSelector('text=Reset zoom');
+  await page.click('.sidebar-target-link:has-text("Bravo")'); await page.waitForSelector('.detail-title:has-text("Bravo")');
+  await page.waitForSelector('.recharts-area-area');
+  assert.equal(await page.locator('text=Reset zoom').count(), 0);
+  await page.focus('.tr-head'); await page.keyboard.press('Enter'); await page.waitForSelector('.tr-head[aria-expanded=true]');
+  assert.deepEqual(page.errors, []);
+});
+
+test('TV mode: hides the cursor when idle and gives the theme back on exit', async (t) => {
+  if (!guard(t)) return;
+  const page = await newPage();
+  await page.goto(P('/tv?views=overview,groups&theme=light')); await page.waitForSelector('.tv-hero');
+  assert.equal(await page.getAttribute('html', 'data-theme'), 'light');
+  await page.waitForSelector('.tv.idle', { timeout: 8000 });
+  await page.mouse.move(300, 300); await page.waitForSelector('.tv:not(.idle)');
+  await page.click('.tv-exit'); await page.waitForSelector('.theme-btn');
+  assert.equal(await page.getAttribute('html', 'data-theme'), 'dark');
   assert.deepEqual(page.errors, []);
 });

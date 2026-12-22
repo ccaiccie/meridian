@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { Routes, Route, useLocation } from 'react-router-dom';
+import { Routes, Route, useLocation, useParams } from 'react-router-dom';
+import ErrorBoundary from './components/ErrorBoundary';
 import LeftSidebar from './components/LeftSidebar';
 import Overview from './pages/Overview';
 import { useSummary } from './hooks/useApi';
@@ -22,6 +23,19 @@ function useTabTitle() {
   }, [data]);
 }
 
+// A fresh page per target: zoom, scale and open panels belong to the target they were set on
+function TargetPage() {
+  const { id } = useParams();
+  return <TargetDetail key={id} />;
+}
+
+// After the first load a failed refresh keeps the old numbers on screen; say so
+function ConnectionNotice() {
+  const s = useSummary();
+  if (!s.isError || !s.data) return null;
+  return <div className="error-state" role="alert" style={{ marginBottom: 14 }}>Can't reach the Meridian server — showing data from {new Date(s.dataUpdatedAt).toLocaleTimeString()}.</div>;
+}
+
 export default function App() {
   useTabTitle();
   const { pathname } = useLocation();
@@ -31,23 +45,26 @@ export default function App() {
   // Wall-board mode has no navigation chrome at all. This early return MUST come after every hook:
   // returning before one changes the hook count between renders and crashes the page (React #300)
   // when you navigate to /tv from inside the app.
-  if (pathname === '/tv') return <Suspense fallback={<div className="spinner" />}><TV /></Suspense>;
+  if (pathname === '/tv') return <ErrorBoundary resetKey={pathname}><Suspense fallback={<div className="spinner" />}><TV /></Suspense></ErrorBoundary>;
 
   return (
     <div className="app-shell">
       <LeftSidebar />
       <div className="content-area">
         <div className="content-inner">
+          <ConnectionNotice />
+          <ErrorBoundary resetKey={pathname}>
           <Suspense fallback={<div className="spinner" />}>
             <Routes>
               <Route path="/" element={<Overview />} />
               <Route path="/group/:id" element={<GroupView />} />
-              <Route path="/target/:id" element={<TargetDetail />} />
+              <Route path="/target/:id" element={<TargetPage />} />
               <Route path="/incidents" element={<Incidents />} />
               <Route path="/routing" element={<Routing />} />
               <Route path="*" element={<div className="error-state">Page not found.</div>} />
             </Routes>
           </Suspense>
+          </ErrorBoundary>
         </div>
       </div>
     </div>

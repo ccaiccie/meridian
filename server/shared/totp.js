@@ -84,12 +84,15 @@ function otpauthUri({ secret, account, issuer = 'Meridian' }) {
 // TOTP secrets must be recoverable (unlike passwords), so they are encrypted with
 // AES-256-GCM under a key derived from SESSION_SECRET. A stolen database alone is then
 // not enough to mint codes.
+let derived = { secret: null, key: null }; // scrypt is deliberately slow and blocks: derive once, not per login request
+
 function key() {
   const secret = process.env.SESSION_SECRET;
   if (!secret || secret.length < 16 || secret.startsWith('changeme')) {
     throw new Error('SESSION_SECRET must be set to a random value of at least 16 characters in .env to use two-factor authentication');
   }
-  return crypto.scryptSync(secret, 'meridian-totp-v1', 32);
+  if (derived.secret !== secret) derived = { secret, key: crypto.scryptSync(secret, 'meridian-totp-v1', 32) };
+  return derived.key;
 }
 
 function encryptSecret(plain) {

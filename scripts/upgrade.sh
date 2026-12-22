@@ -81,6 +81,7 @@ env_value() {
 OLD_COMMIT=""
 DB_BACKUP=""
 STOPPED=0
+NEED_NODE=0
 on_error() {
   local code=$?
   echo ""
@@ -163,12 +164,12 @@ STOPPED=1
 
 if [[ -f "$DB_PATH" ]]; then
   BACKUP_DIR="$(dirname "$DB_PATH")/backups"
-  mkdir -p "$BACKUP_DIR"
+  # Owner-only from the start: these hold password hashes and 2FA secrets
+  (umask 077; mkdir -p "$BACKUP_DIR")
   DB_BACKUP="$BACKUP_DIR/pre-upgrade-$(date +%Y%m%d-%H%M%S).db"
   # The servers are stopped, so the WAL has been checkpointed; copy it too in case
-  cp "$DB_PATH" "$DB_BACKUP"
-  [[ -f "$DB_PATH-wal" ]] && cp "$DB_PATH-wal" "$DB_BACKUP-wal"
-  chmod 600 "$DB_BACKUP"* # contains password hashes and 2FA secrets
+  (umask 077; cp "$DB_PATH" "$DB_BACKUP")
+  if [[ -f "$DB_PATH-wal" ]]; then (umask 077; cp "$DB_PATH-wal" "$DB_BACKUP-wal"); fi
   ok "Database copied to $DB_BACKUP"
 else
   warn "No database at $DB_PATH, so there is nothing to back up"

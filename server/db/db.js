@@ -9,13 +9,16 @@ const dbPath = path.resolve(process.env.DATABASE_PATH || './data/meridian.db');
 const dbDir = path.dirname(dbPath);
 
 if (!fs.existsSync(dbDir)) {
-  fs.mkdirSync(dbDir, { recursive: true });
+  fs.mkdirSync(dbDir, { recursive: true, mode: 0o700 });
 }
 
 let _db = null;
 
 function getDb() {
   if (_db) return _db;
+  // Password hashes, session hashes, 2FA secrets and webhook tokens live here: create the file owner-only
+  // (SQLite gives the -wal and -shm files the same mode). An existing file is left as it is.
+  try { fs.closeSync(fs.openSync(dbPath, 'wx', 0o600)); } catch (err) { if (err.code !== 'EEXIST') throw err; }
   _db = new Database(dbPath);
   _db.pragma('journal_mode = WAL');
   _db.pragma('synchronous = NORMAL'); // safe with WAL, far fewer fsyncs

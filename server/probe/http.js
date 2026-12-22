@@ -18,6 +18,9 @@ function httpProbe(url) {
       packet_loss: 100, rtts: [null], resolved_ip: null, error: String(error).slice(0, 500),
     });
 
+    // A deadline for the whole request, not an idle timeout: a server that keeps sending a header now and
+    // then would otherwise hold one of the few probe slots for hours
+    let deadline;
     const u = parseHttpTarget(url);
     if (!u) return failed('Invalid URL');
 
@@ -26,8 +29,8 @@ function httpProbe(url) {
     const req = lib.request(u, {
       method: 'GET',
       headers: { 'User-Agent': 'Meridian/1.0 (+uptime probe)', Accept: '*/*' },
-      timeout: TIMEOUT_MS,
     }, (res) => {
+      clearTimeout(deadline);
       const ms = Math.round(Number(process.hrtime.bigint() - started) / 1e3) / 1e3;
       const ip = res.socket?.remoteAddress || null;
       res.destroy(); // headers are enough; don't download the body
@@ -38,8 +41,8 @@ function httpProbe(url) {
       });
     });
 
-    req.on('timeout', () => req.destroy(new Error('Request timed out')));
-    req.on('error', (err) => failed(err.code || err.message));
+    deadline = setTimeout(() => req.destroy(new Error('Request timed out')), TIMEOUT_MS);
+    req.on('error', (err) => { clearTimeout(deadline); failed(err.code || err.message); });
     req.end();
   });
 }

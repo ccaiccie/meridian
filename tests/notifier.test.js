@@ -175,3 +175,9 @@ test('fireRouteChange: skips paging channels, honours group filters, ignores the
   assert.deepEqual(calls.map((c) => c.url).sort(), ['/chat', '/no-recovery']);
   assert.match(json(calls.find((c) => c.url === '/chat')).text, /AS3 Lumen/);
 });
+
+test('a webhook name that resolves to a metadata address is refused when connecting', async (t) => {
+  const dns = require('node:dns');
+  t.mock.method(dns, 'lookup', (_h, o, cb) => (o.all ? cb(null, [{ address: '169.254.169.254', family: 4 }]) : cb(null, '169.254.169.254', 4)));
+  await assert.rejects(n.sendToChannel({ type: 'webhook', url: 'http://rebind.example/x' }, { target: 'T', host: 'h', status: 'DOWN' }), /not allowed/);
+});

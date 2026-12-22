@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useSummary, useGroups, useIncidents } from '../hooks/useApi';
-import { fmtAgo, fmtDuration, fmtTs, worstStatus } from '../lib';
+import { fmtAgo, fmtDuration, fmtTs, staleSeconds, worstStatus } from '../lib';
 
 function groupStats(targets) {
   const c = { up: 0, degraded: 0, down: 0, maint: 0 };
@@ -42,7 +42,7 @@ function GroupCard({ group }) {
 }
 
 const BANNER_STYLES = {
-  info:        { bg: 'rgba(123,97,255,0.08)', border: 'rgba(123,97,255,0.3)', color: 'var(--accent)' },
+  info:        { bg: 'rgba(123,97,255,0.08)', border: 'rgba(123,97,255,0.3)', color: 'var(--accent-text)' },
   warning:     { bg: 'rgba(245,158,11,0.08)', border: 'rgba(245,158,11,0.3)', color: 'var(--warning)' },
   maintenance: { bg: 'rgba(125,133,144,0.08)', border: 'rgba(125,133,144,0.3)', color: 'var(--text-muted)' },
 };
@@ -57,13 +57,15 @@ export default function Overview() {
   const incidents = useIncidents(14);
 
   if (summary.isLoading || groups.isLoading) return <div className="spinner" />;
-  if (summary.isError) return <div className="error-state">Failed to load data.</div>;
+  if (!summary.data || !groups.data) return <div className="error-state">Failed to load data.</div>;
 
-  const { total, online, degraded, offline, maintenance, banner, maintenance_windows: windows = [] } = summary.data;
+  const { total, online, degraded, offline, maintenance, unknown = 0, banner, maintenance_windows: windows = [] } = summary.data;
   const list = incidents.data?.incidents || [];
   const ongoing = list.filter((i) => i.ongoing && !i.during_maintenance);
   const recent = list.filter((i) => !i.ongoing).slice(0, 5);
+  const waiting = total > 0 && unknown === total; // nothing has been probed yet, so nothing is known to be fine
   const allGood = offline === 0 && degraded === 0 && ongoing.length === 0;
+  const stale = staleSeconds(groups.data);
 
   return (
     <div>
@@ -74,10 +76,13 @@ export default function Overview() {
         </Banner>
       ))}
 
-      <div className={`overall ${allGood ? 'good' : offline > 0 ? 'bad' : 'warn'}`} role="status">
+      {stale != null && <Banner style={BANNER_STYLES.warning}><strong>This may be out of date.</strong> The last probe was {fmtDuration(stale)} ago.</Banner>}
+
+      <div className={`overall ${waiting ? 'warn' : allGood ? 'good' : offline > 0 ? 'bad' : 'warn'}`} role="status">
         <span className="overall-dot" />
-        {allGood ? 'All systems operational'
-          : offline > 0 ? `${offline} target${offline !== 1 ? 's' : ''} unreachable`
+        {waiting ? 'Waiting for the first results'
+          : allGood ? 'All systems operational'
+          : offline > 0 ? `${offline} target${offline !== 1 ? 's' : ''} unreachable${degraded > 0 ? `, ${degraded} degraded` : ''}`
           : degraded > 0 ? `${degraded} target${degraded !== 1 ? 's' : ''} degraded` : 'Investigating an issue'}
       </div>
 
@@ -86,6 +91,7 @@ export default function Overview() {
         <div className="stat-pill"><span className="stat-pill-label">Online</span><span className="stat-pill-value online">{online}</span></div>
         {degraded > 0 && <div className="stat-pill"><span className="stat-pill-label">Degraded</span><span className="stat-pill-value degraded">{degraded}</span></div>}
         {offline > 0 && <div className="stat-pill"><span className="stat-pill-label">Offline</span><span className="stat-pill-value offline">{offline}</span></div>}
+        {unknown > 0 && <div className="stat-pill"><span className="stat-pill-label">Not checked yet</span><span className="stat-pill-value">{unknown}</span></div>}
         {maintenance > 0 && <div className="stat-pill"><span className="stat-pill-label">Maintenance</span><span className="stat-pill-value maint">{maintenance}</span></div>}
       </div>
 
@@ -96,7 +102,7 @@ export default function Overview() {
             <Link key={i.id} to={`/target/${i.target_id}`} className="incident-row">
               <span className="incident-dot down" />
               <span className="incident-name">{i.target_name}<span className="muted"> · {i.group_name}</span></span>
-              <span className="muted">{i.acknowledged ? 'Being looked at · ' : ''}down for {fmtDuration(i.duration_seconds)}</span>
+              <span className="muted incident-meta">{i.acknowledged ? 'Being looked at · ' : ''}down for {fmtDuration(i.duration_seconds)}</span>
             </Link>
           ))}
         </section>
@@ -116,7 +122,7 @@ export default function Overview() {
             <Link key={i.id} to={`/target/${i.target_id}`} className="incident-row">
               <span className="incident-dot ok" />
               <span className="incident-name">{i.target_name}<span className="muted"> · {i.group_name}</span></span>
-              <span className="muted" title={fmtTs(i.started_at)}>{fmtDuration(i.duration_seconds)} · {fmtAgo(i.ended_at)}</span>
+              <span className="muted incident-meta" title={fmtTs(i.started_at)}>{fmtDuration(i.duration_seconds)} · {fmtAgo(i.ended_at)}</span>
             </Link>
           ))}
         </section>

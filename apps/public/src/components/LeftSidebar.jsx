@@ -84,6 +84,7 @@ export default function LeftSidebar() {
             ref={searchRef}
             className="sidebar-search"
             type="search"
+            aria-label="Search targets"
             placeholder="Search targets…  ( / )"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -93,6 +94,7 @@ export default function LeftSidebar() {
 
         {!searchResults && (
           <>
+            <NavLink to="/" end className={({ isActive }) => `sidebar-nav-link ${isActive ? 'active' : ''}`}>Overview</NavLink>
             <NavLink to="/incidents" className={({ isActive }) => `sidebar-nav-link ${isActive ? 'active' : ''}`}>Incidents</NavLink>
             <NavLink to="/routing" className={({ isActive }) => `sidebar-nav-link ${isActive ? 'active' : ''}`}>Routing</NavLink>
             <Link to="/tv" className="sidebar-nav-link" title="Full-screen wall display that rotates through views">TV mode ↗</Link>

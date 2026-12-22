@@ -1,5 +1,7 @@
 'use strict';
 
+const net = require('net');
+
 // Hostnames, IPv4 and IPv6 literals (optionally with a %zone; IPv6 may start with ':' as in
 // ::1). Must not start with '-' or '.'
 // so a host can never be interpreted as a command-line option by ping/traceroute.
@@ -10,6 +12,23 @@ function isSafeHost(host) {
 }
 
 module.exports = { isSafeHost, HOST_RE };
+
+// Link-local (which includes the 169.254.169.254 cloud metadata service) and "this host" addresses.
+// BlockList also matches IPv4 rules against IPv4-mapped IPv6 such as ::ffff:169.254.169.254.
+const blocked = new net.BlockList();
+blocked.addSubnet('169.254.0.0', 16, 'ipv4');
+blocked.addSubnet('0.0.0.0', 8, 'ipv4');
+blocked.addSubnet('fe80::', 10, 'ipv6');
+blocked.addAddress('::', 'ipv6');
+blocked.addAddress('fd00:ec2::254', 'ipv6'); // AWS metadata over IPv6
+
+/** True for an IP literal that notifications must never be sent to. */
+function isBlockedAddress(ip) {
+  const v = net.isIP(ip);
+  return v !== 0 && blocked.check(ip, v === 6 ? 'ipv6' : 'ipv4');
+}
+
+module.exports.isBlockedAddress = isBlockedAddress;
 
 /**
  * Validate a notification channel URL. Admins are trusted, but a webhook pointed at the
@@ -32,8 +51,8 @@ function validateChannelUrl(type, url) {
   let u;
   try { u = new URL(url); } catch { return 'Invalid URL'; }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'URL must start with http:// or https://';
-  const h = u.hostname.toLowerCase();
-  if (h === '0.0.0.0' || h === '[::]' || /^169\.254\./.test(h) || /^\[?fe80:/i.test(h) || h === 'metadata.google.internal') {
+  const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (isBlockedAddress(h) || h === 'metadata.google.internal') {
     return 'That address is not allowed as a notification target';
   }
   return null;
@@ -85,3 +104,28 @@ module.exports.parseTcpTarget = parseTcpTarget;
 module.exports.parseHttpTarget = parseHttpTarget;
 module.exports.validateHostFor = validateHostFor;
 module.exports.probeHostname = probeHostname;
+
+/** The host as shown outside the admin UI: an HTTP target's URL without any user:password@ part. */
+function publicHost(target) {
+  if (target.probe_type !== 'http') return target.host;
+  const u = parseHttpTarget(target.host);
+  if (!u || (!u.username && !u.password)) return target.host;
+  u.username = '';
+  u.password = '';
+  return u.toString();
+}
+
+module.exports.publicHost = publicHost;
+
+// Addresses that say something about the internal network: hidden from the public dashboard and API
+const internal = new net.BlockList();
+for (const [a, bits] of [['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0', 16], ['127.0.0.0', 8], ['100.64.0.0', 10], ['169.254.0.0', 16]]) internal.addSubnet(a, bits, 'ipv4');
+for (const [a, bits] of [['fe80::', 10], ['fc00::', 7]]) internal.addSubnet(a, bits, 'ipv6');
+internal.addAddress('::1', 'ipv6');
+
+function isPrivate(ip) {
+  const v = net.isIP(ip || '');
+  return v !== 0 && internal.check(ip, v === 6 ? 'ipv6' : 'ipv4');
+}
+
+module.exports.isPrivate = isPrivate;

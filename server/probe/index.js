@@ -11,6 +11,7 @@ const { recalcUptime } = require('./uptime');
 const { rollup5Min, rollup1Hour, runRetention, backfillAggregates } = require('./rollup');
 const { runBackup } = require('../shared/backup');
 const { runTracerouteBackfill } = require('./traceroute-backfill');
+const { publicHost } = require('../shared/hosts');
 const { getStatus } = require('../shared/constants');
 const { probePercentiles } = require('../shared/stats');
 const { loadSettings } = require('../shared/settings');
@@ -99,7 +100,7 @@ async function runProbe(entry) {
         targetId: target.id,
         groupId: target.group_id,
         name: target.name,
-        host: target.host,
+        host: publicHost(target),
         groupName: target.group_name,
         incidentId: ev.incidentId,
         durationSeconds: ev.durationSeconds,

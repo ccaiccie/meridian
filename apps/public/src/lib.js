@@ -29,31 +29,68 @@ export function fmtAgo(ts) {
 }
 
 export const fmtTs = (ts) => (ts ? new Date(ts * 1000).toLocaleString() : '—');
+// Without seconds, for lists: "22 Dec, 14:05", with the year only when it isn't this one
+export function fmtWhen(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts * 1000);
+  return d.toLocaleString([], {
+    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+    year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
+  });
+}
 
 // A target in a maintenance window is shown as MAINTENANCE whatever its probe says
 export const effectiveStatus = (t) => (t.in_maintenance ? 'MAINTENANCE' : t.status);
 
-const RANK = { DOWN: 4, DEGRADED: 3, MAINTENANCE: 2, UP: 1, UNKNOWN: 0 };
+// Maintenance ranks below UP: one target being worked on must not repaint a healthy group
+const RANK = { DOWN: 4, DEGRADED: 3, UP: 2, MAINTENANCE: 1, UNKNOWN: 0 };
 export function worstStatus(targets) {
   let worst = 'UNKNOWN';
   for (const t of targets) {
     const s = effectiveStatus(t);
-    if (RANK[s] > RANK[worst] && !(s === 'MAINTENANCE' && RANK[worst] >= RANK.UP)) worst = s;
+    if (RANK[s] > RANK[worst]) worst = s;
   }
   return worst;
 }
 
 export const STATUS_LABEL = { UP: 'Up', DEGRADED: 'Degraded', DOWN: 'Down', MAINTENANCE: 'Maintenance', UNKNOWN: 'Unknown' };
 
-export function latencyColor(ms) {
-  if (ms == null) return 'var(--text)';
-  if (ms < 50) return 'var(--success)';
-  if (ms < 150) return 'var(--warning)';
-  return 'var(--danger)';
+// Coloured only when a target is slower than its own 7-day average. By raw milliseconds everything on the
+// other side of the world would be red all day, which says where it is and not that anything is wrong.
+export const slowerThanUsual = (ms, usual) => ms != null && usual != null && ms - usual >= 5 && ms / usual >= 1.2;
+export function latencyColor(ms, usual) {
+  if (!slowerThanUsual(ms, usual)) return 'var(--text)';
+  return ms / usual >= 2 && ms - usual >= 20 ? 'var(--danger)' : 'var(--warning)';
 }
 export function lossColor(pct) {
   if (pct == null) return 'var(--text-muted)';
   if (pct === 0) return 'var(--success)';
   if (pct < 5) return 'var(--warning)';
   return 'var(--danger)';
+}
+
+// Seconds since the newest probe if that is suspiciously long ago (the probe worker has probably stopped),
+// else null. The most frequently probed target sets the limit, so a site that probes every 5 minutes
+// isn't told its data is old after 3.
+export function staleSeconds(groups, now = Date.now()) {
+  let newest = 0, interval = Infinity;
+  for (const g of groups) {
+    for (const t of g.targets) {
+      newest = Math.max(newest, t.last_checked || 0);
+      interval = Math.min(interval, t.interval_seconds || 60);
+    }
+  }
+  if (!newest) return null;
+  const age = Math.floor(now / 1000) - newest;
+  return age > Math.max(180, interval * 1.5 + 60) ? age : null;
+}
+
+// navigator.clipboard only exists on https:// and localhost; plenty of installs are plain http on a LAN
+export async function copyText(text) {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  const el = Object.assign(document.createElement('textarea'), { value: text });
+  document.body.appendChild(el); el.select();
+  const ok = document.execCommand('copy');
+  el.remove();
+  if (!ok) throw new Error('Copying is not available in this browser');
 }

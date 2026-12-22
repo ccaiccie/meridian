@@ -1,0 +1,29 @@
+# Cloudflare Tunnel for Meridian. Copy to /etc/cloudflared/config.yml, fill in the CAPITALS, then:
+#
+#   sudo cloudflared tunnel --config /etc/cloudflared/config.yml ingress validate
+#   sudo cloudflared service install      # runs it at boot
+#
+# Keep the credentials file readable by its owner only (chmod 600): whoever has it can run your tunnel.
+
+tunnel: TUNNEL_ID
+credentials-file: /etc/cloudflared/TUNNEL_ID.json
+
+ingress:
+  # The public, read-only dashboard
+  - hostname: status.example.com
+    service: http://127.0.0.1:3001
+
+  # The admin panel. Leave this out unless you need it from outside: LAN or Tailscale is safer.
+  # Create a Cloudflare Access application for this hostname BEFORE adding it here. The "access" block
+  # then makes cloudflared itself refuse every request that didn't pass Access, so removing the Access
+  # application by mistake closes the panel instead of opening it to everyone.
+  # - hostname: meridian-admin.example.com
+  #   service: http://127.0.0.1:3002
+  #   originRequest:
+  #     access:
+  #       required: true
+  #       teamName: YOUR_TEAM            # from https://YOUR_TEAM.cloudflareaccess.com
+  #       audTag: [APPLICATION_AUD_TAG]  # Access application > Overview
+
+  # Anything else gets a 404. Never point this catch-all at 3001 or 3002.
+  - service: http_status:404

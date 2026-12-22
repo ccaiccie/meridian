@@ -2,28 +2,7 @@
 
 const { spawn } = require('child_process');
 const { promises: dnsPromises } = require('dns');
-const { isSafeHost } = require('../shared/hosts');
-
-const PRIVATE_RANGES = [
-  /^10\./,
-  /^192\.168\./,
-  /^127\./,
-  /^172\.(1[6-9]|2\d|3[01])\./,
-  /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./,
-];
-
-const PRIVATE_IPV6_RANGES = [
-  /^::1$/,           // loopback
-  /^fe80:/i,         // link-local
-  /^fc00:/i,         // unique local
-  /^fd/i,            // unique local
-];
-
-function isPrivate(ip) {
-  if (!ip) return false;
-  if (ip.includes(':')) return PRIVATE_IPV6_RANGES.some((r) => r.test(ip));
-  return PRIVATE_RANGES.some((r) => r.test(ip));
-}
+const { isSafeHost, isPrivate } = require('../shared/hosts');
 
 const IPV4_TOKEN = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const IPV6_TOKEN = /^[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}$/i;

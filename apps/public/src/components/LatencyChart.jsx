@@ -17,6 +17,12 @@ export function fmtTsAxis(ts, range) {
   return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
+// Pick labels by how much is visible: a week cut out of three months needs dates, not just times
+function zoomedRange([a, b]) {
+  const days = (b - a) / 86400;
+  return days <= 1 ? '24h' : days <= 7 ? '7d' : '30d';
+}
+
 // Packet loss as bars along the bottom of the SAME plot, so loss lines up with latency exactly
 // (it used to be a separate chart with different margins). Height scales with the loss and the
 // colour with its severity. Built on Recharts 3's hooks.
@@ -104,6 +110,7 @@ export default function LatencyChart({
   const dragHandlers = !mini && onZoom ? {
     onMouseDown: (e) => { if (e && e.activeLabel != null) setDrag({ a: e.activeLabel, b: e.activeLabel }); },
     onMouseMove: (e) => { if (drag && e && e.activeLabel != null) setDrag({ a: drag.a, b: e.activeLabel }); },
+    onMouseLeave: () => setDrag(null), // released outside the chart: we never see the mouse-up
     onMouseUp: () => {
       if (drag && Math.abs(drag.b - drag.a) > (hi - lo) * 0.01) onZoom([Math.min(drag.a, drag.b), Math.max(drag.a, drag.b)]);
       setDrag(null);
@@ -116,7 +123,7 @@ export default function LatencyChart({
         {!mini && <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />}
         <XAxis
           dataKey="ts" type="number" domain={xDomain} allowDataOverflow hide={mini}
-          tickFormatter={(ts) => fmtTsAxis(ts, zoom ? '24h' : range)} tick={{ fill: 'var(--text-muted)', fontSize: 10 }} tickCount={6} minTickGap={36}
+          tickFormatter={(ts) => fmtTsAxis(ts, zoom ? zoomedRange(zoom) : range)} tick={{ fill: 'var(--text-muted)', fontSize: 10 }} tickCount={6} minTickGap={36}
         />
         <YAxis
           width={mini ? 40 : 52} tick={{ fill: 'var(--text-muted)', fontSize: mini ? 8 : 10 }}

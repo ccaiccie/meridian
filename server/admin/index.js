@@ -6,7 +6,7 @@ const fastify = require('fastify');
 const { closeDb, requireSchema } = require('../db/db');
 const { validateSession, generateCsrfToken, validateCsrf } = require('./auth');
 const { audit } = require('./audit');
-const { trustedProxies } = require('../shared/proxy');
+const { trustedProxies, clientKey } = require('../shared/proxy');
 
 const app = fastify({
   logger: {
@@ -20,6 +20,10 @@ const app = fastify({
 });
 
 app.decorateRequest('session', null);
+
+// The matched route pattern, not the raw URL: the router percent-decodes paths, so "/%61pi/admin/…"
+// reaches an admin route while req.url doesn't start with "/api/admin/".
+const routeOf = (req) => (req.routeOptions && req.routeOptions.url) || req.url.split('?')[0];
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -42,6 +46,9 @@ async function start() {
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
         formAction: ["'self'"],
+        // Helmet adds this by default. Over plain HTTP on the LAN it makes the browser ask for the
+        // scripts over HTTPS, which nothing answers, and the page stays blank.
+        upgradeInsecureRequests: null,
       },
     },
   });
@@ -51,7 +58,13 @@ async function start() {
   await app.register(require('@fastify/rate-limit'), {
     max: 300,
     timeWindow: '1 minute',
-    keyGenerator: (req) => req.ip,
+    keyGenerator: (req) => clientKey(req.ip),
+  });
+
+  // Settings, hosts and webhook URLs must not be kept by the browser or by a proxy or CDN in front
+  app.addHook('onSend', async (req, reply) => {
+    const route = routeOf(req);
+    if (route.startsWith('/api/') || route === '/metrics') reply.header('Cache-Control', 'no-store');
   });
 
   // Session + CSRF cookie on every request
@@ -71,8 +84,16 @@ async function start() {
 
   // CSRF enforcement for state-changing admin API routes
   app.addHook('preHandler', async (req, reply) => {
-    const isAdminApi = req.url.startsWith('/api/admin/');
-    const isLoginRoute = req.url === '/api/admin/auth/login' || req.url === '/api/admin/auth/login/2fa';
+    const route = routeOf(req);
+    const isAdminApi = route.startsWith('/api/admin/');
+    // The cookie/header pair alone can be forged from another subdomain of the same domain (it counts as
+    // "same site" and may set cookies for the parent domain), so also use what the browser itself says.
+    // Browsers send this header over HTTPS and on localhost only; without it the token check still applies.
+    const from = req.headers['sec-fetch-site'];
+    if (isAdminApi && MUTATING.has(req.method) && from && from !== 'same-origin' && from !== 'none') {
+      return reply.status(403).send({ error: 'Cross-site request refused' });
+    }
+    const isLoginRoute = route === '/api/admin/auth/login' || route === '/api/admin/auth/login/2fa';
     if (isAdminApi && MUTATING.has(req.method.toUpperCase()) && !isLoginRoute && !validateCsrf(req)) {
       return reply.status(403).send({ error: 'Invalid CSRF token' });
     }
@@ -82,8 +103,8 @@ async function start() {
   // Bodies are deliberately NOT logged (they can contain passwords and webhook secrets).
   // Auth routes record their own, more specific entries.
   app.addHook('onResponse', async (req, reply) => {
-    if (!MUTATING.has(req.method) || !req.url.startsWith('/api/admin/') || reply.statusCode >= 400) return;
-    const route = (req.routeOptions && req.routeOptions.url) || req.url.split('?')[0];
+    const route = routeOf(req);
+    if (!MUTATING.has(req.method) || !route.startsWith('/api/admin/') || reply.statusCode >= 400) return;
     if (route.startsWith('/api/admin/auth/')) return;
     const params = req.params && Object.keys(req.params).length ? req.params : null;
     audit(req, `${req.method} ${route.replace('/api/admin', '')}`, params);

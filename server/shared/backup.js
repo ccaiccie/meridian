@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { getDb, dbPath } = require('../db/db');
+const { snapshotDb } = require('./private-file');
 
 // Only files we created are ever listed or pruned: the manual pre-migrate/pre-import copies and anything the
 // operator put in the folder are never touched.
@@ -38,8 +39,7 @@ function runBackup({ keep = 7, dir = backupDir(), now = new Date(), db = getDb()
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = path.join(dir, `meridian-auto-${stamp(now)}.db`);
   if (fs.existsSync(file)) return { file, skipped: true, pruned: 0 };
-  db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
-  fs.chmodSync(file, 0o600);
+  snapshotDb(db, file);
   return { file, size: fs.statSync(file).size, pruned: prune(keep, dir) };
 }
 

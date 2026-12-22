@@ -1,31 +1,47 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useTargets, useGroups, useIncidents, useMaintenance, useMutate } from '../hooks/useApi';
-import TargetModal from '../components/TargetModal';
+import { useTargets, useIncidents, useMaintenance, useMutate } from '../hooks/useApi';
+import LoadError from '../components/LoadError';
 import Toast from '../components/Toast';
 import { useToast } from '../hooks/useToast';
 import { fmtDuration, fmtDateTime } from '../lib';
+
+// A long outage list shouldn't push everything else off the page
+function Names({ targets, status }) {
+  const more = targets.length - 5;
+  return <>{targets.slice(0, 5).map((t) => t.name).join(', ')}{more > 0 && <> and <Link to={`/targets?status=${status}`}>{more} more</Link></>}</>;
+}
 
 const TILES = [
   { key: 'UP', label: 'Up', color: 'var(--success)', bg: 'rgba(34,197,94,0.08)', border: 'rgba(34,197,94,0.25)' },
   { key: 'DEGRADED', label: 'Degraded', color: 'var(--warning)', bg: 'rgba(245,158,11,0.08)', border: 'rgba(245,158,11,0.25)' },
   { key: 'DOWN', label: 'Down', color: 'var(--danger)', bg: 'rgba(239,68,68,0.08)', border: 'rgba(239,68,68,0.25)' },
-  { key: 'MAINT', label: 'Maintenance', color: 'var(--maint)', bg: 'rgba(139,92,246,0.1)', border: 'rgba(139,92,246,0.3)' },
+  { key: 'MAINTENANCE', label: 'Maintenance', color: 'var(--maint)', bg: 'rgba(139,92,246,0.1)', border: 'rgba(139,92,246,0.3)' },
   { key: 'UNKNOWN', label: 'Unknown', color: 'var(--text-muted)', bg: 'rgba(148,163,184,0.08)', border: 'rgba(148,163,184,0.2)' },
 ];
 
+// Set by the login page when a recovery code was used instead of the authenticator app
+const RECOVERY_KEY = 'meridian_recovery_left';
+function readRecoveryLeft() {
+  try { return sessionStorage.getItem(RECOVERY_KEY); } catch { return null; }
+}
+
 export default function AdminDashboard() {
   const targets = useTargets();
-  const groups = useGroups();
   const incidents = useIncidents('open', 100);
   const maintenance = useMaintenance();
   const { toasts, toast } = useToast();
-  const [editing, setEditing] = useState(null);
+  const [recoveryLeft, setRecoveryLeft] = useState(readRecoveryLeft);
   const ackMut = useMutate(['admin-incidents']);
 
   const enabled = (targets.data || []).filter((t) => t.enabled);
-  const counts = { UP: 0, DEGRADED: 0, DOWN: 0, MAINT: 0, UNKNOWN: 0 };
-  for (const t of enabled) counts[t.in_maintenance ? 'MAINT' : (t.status in counts ? t.status : 'UNKNOWN')]++;
+  const counts = { UP: 0, DEGRADED: 0, DOWN: 0, MAINTENANCE: 0, UNKNOWN: 0 };
+  for (const t of enabled) counts[t.in_maintenance ? 'MAINTENANCE' : (t.status in counts ? t.status : 'UNKNOWN')]++;
+
+  function dismissRecovery() {
+    try { sessionStorage.removeItem(RECOVERY_KEY); } catch { /* storage blocked */ }
+    setRecoveryLeft(null);
+  }
 
   const open = incidents.data || [];
   const activeMaint = (maintenance.data || []).filter((w) => w.active);
@@ -43,6 +59,15 @@ export default function AdminDashboard() {
     <div>
       <div className="page-header"><h1 className="page-title">Dashboard</h1></div>
 
+      {recoveryLeft !== null && (
+        <div className="warn-msg">
+          You signed in with a recovery code. {recoveryLeft} left. <Link to="/settings?tab=account">Make new codes or set up your authenticator again</Link>{' · '}
+          <button className="btn-link" onClick={dismissRecovery}>Dismiss</button>
+        </div>
+      )}
+      <LoadError query={targets} what="target status" />
+      <LoadError query={incidents} what="incidents" />
+
       {activeMaint.length > 0 && (
         <div className="notice maint">
           <strong>Maintenance in progress:</strong>{' '}
@@ -53,28 +78,28 @@ export default function AdminDashboard() {
 
       <div className="tiles">
         {TILES.map((t) => (
-          <div key={t.key} className="card tile" style={{ background: t.bg, borderColor: t.border }}>
+          <Link key={t.key} to={`/targets?status=${t.key}`} className="card tile" style={{ background: t.bg, borderColor: t.border }}>
             <div className="tile-label" style={{ color: t.color }}>{t.label}</div>
-            <div className="tile-value" style={{ color: t.color }}>{targets.isLoading ? '—' : counts[t.key]}</div>
-          </div>
+            <div className="tile-value" style={{ color: t.color }}>{!targets.data ? '—' : counts[t.key]}</div>
+          </Link>
         ))}
       </div>
 
       <div className="card section">
-        <h2 className="card-title" style={{ color: open.length ? 'var(--danger)' : 'var(--success)' }}>
-          {open.length ? `${open.length} open incident${open.length !== 1 ? 's' : ''}` : 'All clear — no open incidents'}
+        <h2 className="card-title" style={{ color: !incidents.data ? undefined : open.length ? 'var(--danger)' : 'var(--success)' }}>
+          {!incidents.data ? (incidents.isLoading ? 'Loading incidents…' : 'Incident status unknown') : open.length ? `${open.length} open incident${open.length !== 1 ? 's' : ''}` : 'All clear — no open incidents'}
         </h2>
         {open.length > 0 && (
           <div className="table-wrap">
-            <table>
+            <table className="stack">
               <thead><tr><th>Target</th><th>Group</th><th>Down for</th><th></th></tr></thead>
               <tbody>
                 {open.map((i) => (
                   <tr key={i.id}>
-                    <td style={{ fontWeight: 500 }}>{i.target_name}<div className="mono muted" style={{ fontSize: 11 }}>{i.target_host}</div></td>
-                    <td className="muted">{i.group_name}</td>
-                    <td>{fmtDuration(Math.floor(Date.now() / 1000) - i.started_at)}</td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td className="cell-name">{i.target_name}<div className="cell-sub mono">{i.target_host}</div></td>
+                    <td className="muted" data-label="Group">{i.group_name}</td>
+                    <td className="nowrap" data-label="Down for">{fmtDuration(Math.floor(Date.now() / 1000) - i.started_at)}</td>
+                    <td className="end">
                       {i.ack_at ? <span className="badge badge-ack">Acknowledged by {i.ack_by}</span>
                         : i.maintenance ? <span className="badge badge-maint">Maintenance</span>
                         : <button className="btn-sm" disabled={ackMut.isPending} onClick={() => quickAck(i)}>Acknowledge</button>}
@@ -87,8 +112,8 @@ export default function AdminDashboard() {
         )}
         {(pending.length > 0 || degraded.length > 0) && (
           <p className="muted help" style={{ marginTop: 12 }}>
-            {pending.length > 0 && <>Failing but not yet confirmed: {pending.map((t) => t.name).join(', ')}. </>}
-            {degraded.length > 0 && <>Degraded (partial packet loss): {degraded.map((t) => t.name).join(', ')}. </>}
+            {pending.length > 0 && <>Failing but not yet confirmed: <Names targets={pending} status="DOWN" />. </>}
+            {degraded.length > 0 && <>Degraded (partial packet loss): <Names targets={degraded} status="DEGRADED" />. </>}
           </p>
         )}
         <p style={{ marginTop: 12, fontSize: 13 }}><Link to="/incidents">All incidents →</Link></p>
@@ -104,9 +129,6 @@ export default function AdminDashboard() {
         </div>
       </div>
 
-      {editing && (
-        <TargetModal target={editing} groups={groups.data || []} onSave={() => { setEditing(null); toast('Saved'); }} onClose={() => setEditing(null)} />
-      )}
       <Toast toasts={toasts} />
     </div>
   );

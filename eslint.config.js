@@ -3,15 +3,15 @@ const js = require('@eslint/js');
 const globals = require('globals');
 const reactHooks = require('eslint-plugin-react-hooks');
 
-// Backend, scripts and tests (CommonJS / Node). The React apps are not linted here.
+// Backend, scripts and tests (CommonJS / Node). The React apps have their own, smaller rule set.
 module.exports = [
-  // React apps: only the Rules of Hooks. Conditional hooks are invisible to the build and to unit tests and
-  // crash the page at runtime (this caught a real /tv navigation crash). Style/unused-var rules are not applied here.
+  // React apps: only mistakes that are invisible to the build and to unit tests but crash the page at runtime:
+  // conditional hooks (a real /tv navigation crash) and missing imports (a real Bulk Add crash), plus leftovers.
   {
     files: ['apps/**/*.{js,jsx}'],
     plugins: { 'react-hooks': reactHooks },
     languageOptions: { ecmaVersion: 2023, sourceType: 'module', parserOptions: { ecmaFeatures: { jsx: true } }, globals: { ...globals.browser } },
-    rules: { 'react-hooks/rules-of-hooks': 'error' },
+    rules: { 'react-hooks/rules-of-hooks': 'error', 'no-undef': 'error', 'no-unused-vars': ['warn', { args: 'none', caughtErrors: 'none' }] },
   },
   { ignores: ['node_modules/**', 'apps/*/dist/**', 'data/**', 'docs/**', 'examples/**'] },
   { ...js.configs.recommended, ignores: ['apps/**'] },

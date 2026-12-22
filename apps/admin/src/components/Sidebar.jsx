@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import Toast from './Toast';
+import { useToast } from '../hooks/useToast';
 import { useOpenIncidentCount, apiFetch } from '../hooks/useApi';
 
 const LINKS = [
@@ -17,10 +19,15 @@ export default function Sidebar({ username }) {
   const location = useLocation();
   const qc = useQueryClient();
   const open = useOpenIncidentCount();
+  const { toasts, toast } = useToast();
   const [menuOpen, setMenuOpen] = useState(false);
 
   async function logout() {
-    try { await apiFetch('/api/admin/auth/logout', { method: 'POST', body: {} }); } catch { /* already signed out */ }
+    try { await apiFetch('/api/admin/auth/logout', { method: 'POST', body: {} }); }
+    catch (err) {
+      // Showing the login page here would claim a sign-out that didn't happen
+      if (err.status !== 401) { toast(`Couldn't sign you out: ${err.message}`, 'error'); return; }
+    }
     qc.clear();
     navigate('/login');
   }
@@ -54,6 +61,7 @@ export default function Sidebar({ username }) {
         </div>
         <button className="btn-ghost btn-sm" style={{ width: '100%' }} onClick={logout}>Sign out</button>
       </div>
+      <Toast toasts={toasts} />
     </aside>
   );
 }

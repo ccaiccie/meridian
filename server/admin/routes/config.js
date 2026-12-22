@@ -5,6 +5,7 @@ const { getDb, dbPath } = require('../../db/db');
 const { requireAuth } = require('../middleware');
 const { PROBE_TYPES } = require('../../shared/schemas');
 const { validateHostFor } = require('../../shared/hosts');
+const { snapshotDb } = require('../../shared/private-file');
 
 const ImportTargetSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -107,8 +108,7 @@ module.exports = async function configRoutes(app) {
     if (mode === 'replace') {
       // Replacing cascades to every probe result, so keep a restorable copy first
       backup = `${dbPath}.pre-import-${Date.now()}`;
-      db.exec(`VACUUM INTO '${backup.replace(/'/g, "''")}'`);
-      require('fs').chmodSync(backup, 0o600); // contains password hashes
+      snapshotDb(db, backup);
     }
 
     const doImport = db.transaction(() => {

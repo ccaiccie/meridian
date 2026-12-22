@@ -5,6 +5,8 @@ const { getDb } = require('../../db/db');
 const { createSession, deleteSession, revokeSessions, verifyPassword, SESSION_DURATION } = require('../auth');
 const { requireAuth } = require('../middleware');
 const { createLimiter } = require('../ratelimit');
+const { WINDOW, userLimiter, limited, reserve, release } = require('../reauth');
+const { clientKey } = require('../../shared/proxy');
 const { audit } = require('../audit');
 const totp = require('../../shared/totp');
 const {
@@ -14,16 +16,7 @@ const {
 // Count FAILED attempts only (a successful login no longer eats into the budget), and
 // key on both IP and username so one IP can't hammer many accounts and many IPs can't
 // hammer one account. Behind Cloudflare, req.ip is the real client (trustProxy).
-const WINDOW = 15 * 60 * 1000;
 const ipLimiter = createLimiter({ max: 10, windowMs: WINDOW });
-const userLimiter = createLimiter({ max: 8, windowMs: WINDOW });
-
-function limited(reply, ...checks) {
-  const hit = checks.map((c) => c.limiter.check(c.key)).find((r) => !r.allowed);
-  if (!hit) return false;
-  reply.status(429).send({ error: 'Too many failed attempts. Please wait and try again.', retryAfter: hit.retryAfter });
-  return true;
-}
 
 function setSessionCookie(req, reply, token) {
   reply.setCookie('session_token', token, {
@@ -87,16 +80,18 @@ module.exports = async function authRoutes(app) {
     if (!parsed.success) return reply.status(400).send({ error: 'Invalid request' });
     const { username, password } = parsed.data;
 
-    const ip = { limiter: ipLimiter, key: req.ip };
+    const ip = { limiter: ipLimiter, key: clientKey(req.ip) };
     const usr = { limiter: userLimiter, key: username.toLowerCase() };
     if (limited(reply, ip, usr)) return;
 
+    reserve(ip, usr);
     const user = await verifyPassword(username, password);
     if (!user) {
-      ipLimiter.fail(ip.key); userLimiter.fail(usr.key);
       audit({ ip: req.ip }, 'login_failed', { username });
       return reply.status(401).send({ error: 'Invalid credentials' });
     }
+
+    release(ip, usr);
 
     if (user.totp_enabled) {
       // Password is right, but no session until the second factor checks out
@@ -117,7 +112,7 @@ module.exports = async function authRoutes(app) {
     const user = getUser(userId);
     if (!user || !user.totp_enabled) return reply.status(401).send({ error: 'Login expired — please sign in again' });
 
-    const ip = { limiter: ipLimiter, key: req.ip };
+    const ip = { limiter: ipLimiter, key: clientKey(req.ip) };
     const usr = { limiter: userLimiter, key: user.username.toLowerCase() };
     if (limited(reply, ip, usr)) return;
 
@@ -170,11 +165,12 @@ module.exports = async function authRoutes(app) {
 
     const user = getUser(req.session.userId);
     // 403 not 401: the UI treats 401 as "session expired" and bounces to the login page
+    reserve(key);
     if (!(await bcrypt.compare(current_password, user.password_hash))) {
-      userLimiter.fail(key.key);
       audit(req, 'password_change_failed', null);
       return reply.status(403).send({ error: 'Current password is incorrect' });
     }
+    release(key);
     if (new_password === current_password) return reply.status(400).send({ error: 'New password must be different' });
     if (new_password.toLowerCase() === user.username.toLowerCase()) return reply.status(400).send({ error: 'Password must not be the same as the username' });
 
@@ -204,7 +200,11 @@ module.exports = async function authRoutes(app) {
     if (typeof password !== 'string') return reply.status(400).send({ error: 'Password required' });
     const user = getUser(req.session.userId);
     if (user.totp_enabled) return reply.status(409).send({ error: 'Two-factor authentication is already enabled' });
+    const key = { limiter: userLimiter, key: user.username.toLowerCase() };
+    if (limited(reply, key)) return;
+    reserve(key);
     if (!(await bcrypt.compare(password, user.password_hash))) return reply.status(403).send({ error: 'Password is incorrect' });
+    release(key);
 
     let encrypted;
     const secret = totp.generateSecret();
@@ -248,13 +248,14 @@ module.exports = async function authRoutes(app) {
     const user = getUser(req.session.userId);
     const key = { limiter: userLimiter, key: req.session.username.toLowerCase() };
     if (limited(reply, key)) return null;
+    reserve(key);
     const pwOk = await bcrypt.compare(parsed.data.password, user.password_hash);
     const how = pwOk ? checkSecondFactor(user, parsed.data.code) : null;
     if (!pwOk || !how) {
-      userLimiter.fail(key.key);
       reply.status(403).send({ error: pwOk ? 'Code is incorrect' : 'Password is incorrect' });
       return null;
     }
+    release(key);
     return user;
   }
 

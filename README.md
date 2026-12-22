@@ -139,8 +139,9 @@ pm2 startup   # follow the printed command to enable auto-start
 
 ```bash
 # Install cloudflared
-curl -L https://pkg.cloudflare.com/cloudflare-main.gpg | sudo apt-key add -
-echo "deb https://pkg.cloudflare.com/cloudflared $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflared.list
+sudo mkdir -p --mode=0755 /usr/share/keyrings
+curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflared.list
 sudo apt update && sudo apt install cloudflared
 
 # Authenticate
@@ -151,12 +152,23 @@ cloudflared tunnel create meridian
 
 # Route your domain to the public API
 cloudflared tunnel route dns meridian your-domain.example.com
-
-# Start tunnel pointing at the public API
-cloudflared tunnel run --url http://127.0.0.1:3001 meridian
 ```
 
-The public server already binds to `127.0.0.1` only, so it is not reachable without the tunnel.
+Then copy [`examples/cloudflared-config.yml`](examples/cloudflared-config.yml) to `/etc/cloudflared/config.yml`, fill in the tunnel ID and hostname, and run it as a service:
+
+```bash
+sudo mkdir -p /etc/cloudflared
+sudo cp examples/cloudflared-config.yml /etc/cloudflared/config.yml
+sudo mv ~/.cloudflared/TUNNEL_ID.json /etc/cloudflared/ && sudo chmod 600 /etc/cloudflared/TUNNEL_ID.json
+sudo cloudflared tunnel --config /etc/cloudflared/config.yml ingress validate
+sudo cloudflared service install
+```
+
+The config publishes only the dashboard and answers 404 for everything else. If you manage the tunnel in the Cloudflare dashboard instead, add one public hostname pointing at `http://127.0.0.1:3001`.
+
+**The admin panel through the tunnel:** prefer LAN or Tailscale. If you do need it, put a **Cloudflare Access** application in front of that hostname first, and use the commented `access: required` block in the example, which makes `cloudflared` refuse requests that didn't pass Access. Give it its own hostname, turn on two-factor authentication, and don't apply a "Cache Everything" rule to it.
+
+The public server already binds to `127.0.0.1` only, so it is not reachable without the tunnel. Keep `TRUST_CF_HEADERS=true` in `.env` so rate limits and the audit log see each visitor's own address.
 
 ---
 
@@ -165,14 +177,32 @@ The public server already binds to `127.0.0.1` only, so it is not reachable with
 ```bash
 # The public API is on 127.0.0.1 — no firewall rule needed, it is not reachable externally.
 
-# Block admin port from public internet
-sudo ufw deny 3002
-
-# If using Tailscale, allow admin port from Tailscale subnet only
+# If using Tailscale, allow admin port from Tailscale subnet only.
+# This must come first: ufw applies the first rule that matches.
 sudo ufw allow from 100.64.0.0/10 to any port 3002
+
+# Block admin port for everyone else
+sudo ufw deny 3002
 
 sudo ufw enable
 ```
+
+---
+
+## Running without root (recommended)
+
+Only ICMP/TCP traceroute needs special rights, and those can be given to the `traceroute` program instead of to all of Meridian. To move an existing root install to its own user:
+
+```bash
+pm2 delete meridian-api meridian-admin meridian-probe && pm2 save   # as root: stop the old processes
+sudo useradd --system --create-home --shell /bin/bash meridian
+sudo chown -R meridian:meridian /path/to/meridian                   # the code, .env and data/
+sudo setcap cap_net_raw+ep "$(readlink -f "$(which traceroute)")"   # again after a traceroute package upgrade
+sudo -iu meridian bash -c 'cd /path/to/meridian && pm2 start ecosystem.config.js && pm2 save'
+sudo env PATH=$PATH pm2 startup systemd -u meridian --hp /home/meridian
+```
+
+The checkout must be somewhere that user can reach (not under `/root`), and Node and PM2 must be installed system-wide rather than through root's nvm. From then on run `scripts/upgrade.sh` as that user.
 
 ---
 
@@ -250,7 +280,7 @@ Copy `.env.example` to `.env` and edit before first run.
 
 ## Traceroute
 
-Traces run at startup and daily per target. Each run is made with the first method that reaches the destination — **ICMP**, then **TCP :443**, then **UDP** (Settings → Data). UDP, the `traceroute` default, is filtered by many networks; in testing it reached 3 of 10 destinations while ICMP reached all 10. ICMP/TCP need raw sockets, so the probe worker must run as root (as it does under the default PM2 setup).
+Traces run at startup and daily per target. Each run is made with the first method that reaches the destination — **ICMP**, then **TCP :443**, then **UDP** (Settings → Data). UDP, the `traceroute` default, is filtered by many networks; in testing it reached 3 of 10 destinations while ICMP reached all 10. ICMP/TCP need raw sockets, so the probe worker must run as root, or `traceroute` needs the capability described under [Running without root](#running-without-root-recommended).
 
 - **Networks, not just addresses.** Every hop is annotated with its origin AS (Team Cymru, over DNS — no API key; cached by /24). The path is shown as a chain of networks, and the hop table has a Network column.
 - **Load balancing is recognised.** All replies per hop are kept; a hop answered by several routers is marked `×N paths` and is never treated as a change.
@@ -320,7 +350,7 @@ If more than 5 alerts fire within 60 seconds (a mass outage or mass recovery), f
 
 Settings → **My account**. Scan the QR code with any TOTP app (Google Authenticator, Authy, 1Password, Bitwarden…), confirm with a code, and save the ten one-time **recovery codes** shown. Sign-in then needs the password and a code. Codes can't be replayed within their 30-second window. Secrets are encrypted at rest with a key derived from `SESSION_SECRET`.
 
-Lost your phone and recovery codes? Another admin can use Settings → Users → **Reset 2FA**. If you are the only admin, run in the project directory:
+Lost your phone and recovery codes? Another admin can use Settings → Users → **Reset 2FA** (it asks for their own password). If you are the only admin, run in the project directory:
 
 ```bash
 node -e "require('./server/db/db').getDb().prepare('UPDATE admin_users SET totp_enabled=0,totp_secret=NULL,recovery_codes=NULL WHERE username=?').run('YOUR_USERNAME')"
@@ -364,7 +394,7 @@ Open `/tv` (or **TV mode** in the sidebar). It starts on a **picker**: tick the 
 Nothing about a particular provider is built in. The Routing page, route-change tracking and AS names are all derived from your own traceroutes, so a deployment at another ISP, carrier, data centre or cloud region adapts automatically. What to know:
 
 - **Your own AS is detected**, as the network almost every path starts with, and the first network after it is shown as your carrier or peer. If your own routers don't answer traceroute (or you're behind a provider's NAT) the first AS seen is your *provider*, which would be mistaken for you. In that case set **Settings → Data → Your network's AS number**; paths that then don't contain it are still attributed correctly (to the first network seen), and without the setting they are left out and counted rather than guessed.
-- **ICMP traceroute needs raw sockets.** Run the probe worker as root, or grant the capability: `sudo setcap cap_net_raw+ep $(which traceroute)`. Without it Meridian falls back to UDP, which reaches far fewer destinations.
+- **ICMP traceroute needs raw sockets.** Run the probe worker as root, or grant the capability: `sudo setcap cap_net_raw+ep "$(readlink -f "$(which traceroute)")"`. Without it Meridian falls back to UDP, which reaches far fewer destinations.
 - **AS names need outbound DNS** to `*.asn.cymru.com` (Team Cymru). If that is blocked, route comparison falls back to the /24 networks crossed and the Routing page stays empty.
 - **IPv6 targets** are traced and annotated on a best-effort basis; the discovery tool is IPv4-only.
 - **The example target set describes one vantage point** (Auckland, behind Mercury NZ). Its notes about which carrier a path uses ("Via Arelion → …") will differ from yours. Don't copy it blindly: build a list for *your* network with the discovery tool below.
@@ -397,15 +427,18 @@ GitHub Actions runs lint, the tests on Node 22 and 24, both builds and the brows
 See also [SECURITY.md](SECURITY.md) for a deployment hardening checklist and how to report vulnerabilities.
 
 
-- Sessions: 32-byte random token, stored as SHA-256 hash, httpOnly cookie, 24h sliding expiry
-- CSRF: double-submit cookie (`X-CSRF-Token` header + `csrf_token` cookie)
+- Sessions: 32-byte random token, stored as SHA-256 hash, httpOnly cookie, 24h sliding expiry, 7 days at most
+- CSRF: double-submit cookie (`X-CSRF-Token` header + `csrf_token` cookie), and writes the browser marks as coming from another site or subdomain are refused
+- Adding or deleting an admin, or resetting one's password or 2FA, asks for your own password again
+- Admin API responses are never cacheable
 - Passwords: bcrypt cost factor 12, minimum 10 characters; changing your own requires the current one
 - Admin login: failed attempts are limited per IP (10) and per username (8) per 15 minutes; unknown users and wrong passwords are indistinguishable (including timing)
 - Optional TOTP two-factor authentication with single-use recovery codes
 - Every admin change is recorded in the audit log (never request bodies)
 - Hosts are validated so they can never be parsed as command-line options by `ping`/`traceroute`
 - All SQL uses parameterised statements
-- Rate limiting on public API: 600 requests/minute per IP
+- Rate limiting on public API: 600 requests/minute per IP (per /64 for IPv6)
+- The public server opens the database for reading only
 
 ---
 

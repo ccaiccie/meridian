@@ -14,18 +14,23 @@ Meridian ships with sensible defaults, but a few things are yours to get right:
 - **The admin panel (`ADMIN_PORT`, default 3002) is plain HTTP and binds to `127.0.0.1` by default.**
   Never expose it directly to the internet. Reach it through a TLS-terminating tunnel/proxy, or set
   `ADMIN_HOST=0.0.0.0` only on a private network (LAN/Tailscale) behind a firewall.
+- **Through a Cloudflare Tunnel**, start from `examples/cloudflared-config.yml`: it publishes only the dashboard, and shows how
+  to put the admin panel behind Cloudflare Access so that `cloudflared` refuses anything that didn't pass it.
+- **Don't run everything as root.** Only traceroute needs extra rights; see *Running without root* in the README.
 - **Turn on two-factor authentication** (Settings → My account), especially if the admin panel is
   reachable through a tunnel.
 - **Behind a reverse proxy or Cloudflare Tunnel**, set `TRUST_CF_HEADERS=true` (proxy on the same
   machine) or `TRUSTED_PROXIES=<ip,…>`. Without it, every visitor appears to come from the proxy's
   address and shares one login-throttle bucket.
 - **`METRICS_TOKEN`** must be a long random string (16+ characters, or the endpoint stays disabled).
-- **The public dashboard is read-only but shows every enabled target's name, host and notes.** Don't
-  monitor anything whose hostname or IP is sensitive, or put it in a disabled target.
+- **The public dashboard is read-only but shows every enabled target's name, host and notes.** Mark
+  anything sensitive as private (switch off *Show on the public dashboard*); disabled targets are hidden
+  too. A `user:password@` in an HTTP target's URL is removed from public pages, alerts and `/metrics`,
+  but a token in its path or query string is not.
 - **Probe targets are trusted input.** Admins can add HTTP/TCP/ping targets that reach internal
   addresses from the server running Meridian, so only give admin access to people you'd trust with that.
-- **Back up `data/`.** Database snapshots (`*.pre-migrate-*`, `*.pre-import-*`) contain password hashes;
-  they are created with mode `0600` and `data/` is git-ignored. Never commit it.
+- **Back up `data/`.** The database and its snapshots (`*.pre-migrate-*`, `*.pre-import-*`) contain password hashes;
+  new ones are created with mode `0600` and `data/` is git-ignored. Never commit it.
 
 ## What the application does for you
 

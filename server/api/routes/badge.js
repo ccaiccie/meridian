@@ -2,7 +2,7 @@
 
 const { getDb } = require('../../db/db');
 const { getTargetStates } = require('../../shared/status');
-const { publicTarget } = require('../../shared/visibility');
+const { publicTarget, publicGroup } = require('../../shared/visibility');
 
 // Embeddable status badge:  <img src="https://your-host/badge/12.svg">
 // Optional ?label=My%20Site overrides the left-hand text.
@@ -34,14 +34,19 @@ module.exports = async function badgeRoutes(app) {
 
     const db = getDb();
     const target = publicTarget(db, id);
-    if (!target) return reply.status(404).send({ error: 'Not found' });
+    if (!target) {
+      // Keep badges already embedded somewhere working when their target is switched off, without naming it
+      const off = db.prepare('SELECT group_id FROM targets WHERE id = ? AND enabled = 0 AND is_public = 1').get(id);
+      if (!off || !publicGroup(db, off.group_id)) return reply.status(404).send({ error: 'Not found' });
+      reply.header('Content-Type', 'image/svg+xml').header('Cache-Control', 'public, max-age=60');
+      return badge(String(req.query.label || 'status').slice(0, 40), 'paused', COLORS.UNKNOWN);
+    }
 
     const label = String(req.query.label || target.name).slice(0, 40);
     const s = getTargetStates(db, undefined, id, { publicOnly: true })[0];
 
     let value, color;
-    if (!s) { value = 'paused'; color = COLORS.UNKNOWN; }
-    else if (s.in_maintenance) { value = 'maintenance'; color = COLORS.MAINT; }
+    if (s.in_maintenance) { value = 'maintenance'; color = COLORS.MAINT; }
     else {
       const ms = s.probe_type === 'dns' ? s.dns_time : s.latency_avg;
       value = s.status === 'UP' ? `up${ms != null ? ` · ${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms` : ''}`
