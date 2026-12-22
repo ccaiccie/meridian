@@ -15,6 +15,15 @@ test('worstStatus does not depend on the order of the targets', async () => {
   assert.equal(worstStatus([]), 'UNKNOWN');
 });
 
+test('latency is coloured against the target\'s own normal, not by distance', async () => {
+  const { latencyColor } = await load();
+  assert.equal(latencyColor(280, 278), 'var(--text)', 'far away is not a problem');
+  assert.equal(latencyColor(280, null), 'var(--text)', 'no history, no verdict');
+  assert.equal(latencyColor(3, 1), 'var(--text)', '2 ms more is noise');
+  assert.equal(latencyColor(30, 20), 'var(--warning)');
+  assert.equal(latencyColor(60, 20), 'var(--danger)');
+});
+
 test('staleSeconds allows for how often targets are actually probed', async () => {
   const { staleSeconds } = await load();
   const now = 1_700_000_000;

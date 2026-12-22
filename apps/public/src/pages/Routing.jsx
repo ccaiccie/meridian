@@ -1,9 +1,8 @@
 import { Link } from 'react-router-dom';
 import { useRouting } from '../hooks/useApi';
 
-// A stable colour per carrier so the same network is the same colour everywhere on the page
+// One colour per carrier, by its place in the list, so the biggest twelve never share one
 const PALETTE = ['#7b61ff', '#22c55e', '#f59e0b', '#38bdf8', '#f472b6', '#a3e635', '#fb923c', '#2dd4bf', '#c084fc', '#facc15', '#60a5fa', '#f87171'];
-const colour = (asn) => PALETTE[Math.abs(asn) % PALETTE.length];
 
 function kind(c) {
   if (c.direct_targets === c.targets) return { label: 'Direct peer', cls: 'direct' };
@@ -20,6 +19,7 @@ export default function Routing() {
   const r = q.data;
   if (!r.carriers.length) return <div className="empty-note">No traceroutes have been recorded yet — routing data appears once the probe worker has traced your targets.</div>;
 
+  const colour = (asn) => PALETTE[Math.max(0, r.carriers.findIndex((c) => c.asn === asn)) % PALETTE.length];
   const external = r.traced - r.domestic;
   const top = r.carriers[0];
   const direct = r.carriers.reduce((n, c) => n + c.direct_targets, 0);
@@ -62,13 +62,13 @@ export default function Routing() {
                 const k = kind(c);
                 return (
                   <tr key={c.asn}>
-                    <td style={{ whiteSpace: 'nowrap' }}><span className="aschip" style={{ borderColor: colour(c.asn), color: colour(c.asn) }}>AS{c.asn}</span> {c.name || ''}{c.cc ? <span className="muted"> · {c.cc}</span> : null}</td>
-                    <td><span className={`route-kind ${k.cls}`}>{k.label}</span></td>
-                    <td>
+                    <td className="r-name"><span className="aschip" style={{ borderColor: colour(c.asn), color: colour(c.asn) }}>AS{c.asn}</span> {c.name || ''}{c.cc ? <span className="muted"> · {c.cc}</span> : null}</td>
+                    <td className="r-kind"><span className={`route-kind ${k.cls}`}>{k.label}</span></td>
+                    <td className="r-share">
                       <div className="share-bar"><i style={{ width: `${Math.max(2, c.share * 100)}%`, background: colour(c.asn) }} /><span>{(c.share * 100).toFixed(0)}%</span></div>
                     </td>
-                    <td>{c.targets}</td>
-                    <td className="muted">{c.avg_latency_ms != null ? `${c.avg_latency_ms.toFixed(0)} ms` : '—'}</td>
+                    <td className="r-count">{c.targets}</td>
+                    <td className="muted r-ms">{c.avg_latency_ms != null ? `${c.avg_latency_ms.toFixed(0)} ms` : '—'}</td>
                     <td className="used-for muted" title={c.groups.map((g) => `${g.name} (${g.count})`).join(', ')}>{c.groups.slice(0, 3).map((g) => `${g.name} (${g.count})`).join(', ')}{c.groups.length > 3 ? ` +${c.groups.length - 3}` : ''}</td>
                   </tr>
                 );

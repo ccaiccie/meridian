@@ -42,7 +42,7 @@ function GroupCard({ group }) {
 }
 
 const BANNER_STYLES = {
-  info:        { bg: 'rgba(123,97,255,0.08)', border: 'rgba(123,97,255,0.3)', color: 'var(--accent)' },
+  info:        { bg: 'rgba(123,97,255,0.08)', border: 'rgba(123,97,255,0.3)', color: 'var(--accent-text)' },
   warning:     { bg: 'rgba(245,158,11,0.08)', border: 'rgba(245,158,11,0.3)', color: 'var(--warning)' },
   maintenance: { bg: 'rgba(125,133,144,0.08)', border: 'rgba(125,133,144,0.3)', color: 'var(--text-muted)' },
 };
@@ -82,7 +82,7 @@ export default function Overview() {
         <span className="overall-dot" />
         {waiting ? 'Waiting for the first results'
           : allGood ? 'All systems operational'
-          : offline > 0 ? `${offline} target${offline !== 1 ? 's' : ''} unreachable`
+          : offline > 0 ? `${offline} target${offline !== 1 ? 's' : ''} unreachable${degraded > 0 ? `, ${degraded} degraded` : ''}`
           : degraded > 0 ? `${degraded} target${degraded !== 1 ? 's' : ''} degraded` : 'Investigating an issue'}
       </div>
 
@@ -102,7 +102,7 @@ export default function Overview() {
             <Link key={i.id} to={`/target/${i.target_id}`} className="incident-row">
               <span className="incident-dot down" />
               <span className="incident-name">{i.target_name}<span className="muted"> · {i.group_name}</span></span>
-              <span className="muted">{i.acknowledged ? 'Being looked at · ' : ''}down for {fmtDuration(i.duration_seconds)}</span>
+              <span className="muted incident-meta">{i.acknowledged ? 'Being looked at · ' : ''}down for {fmtDuration(i.duration_seconds)}</span>
             </Link>
           ))}
         </section>
@@ -122,7 +122,7 @@ export default function Overview() {
             <Link key={i.id} to={`/target/${i.target_id}`} className="incident-row">
               <span className="incident-dot ok" />
               <span className="incident-name">{i.target_name}<span className="muted"> · {i.group_name}</span></span>
-              <span className="muted" title={fmtTs(i.started_at)}>{fmtDuration(i.duration_seconds)} · {fmtAgo(i.ended_at)}</span>
+              <span className="muted incident-meta" title={fmtTs(i.started_at)}>{fmtDuration(i.duration_seconds)} · {fmtAgo(i.ended_at)}</span>
             </Link>
           ))}
         </section>

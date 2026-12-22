@@ -144,12 +144,12 @@ test('traceroute completeness notice: only for new-engine incomplete traces, nev
   assert.deepEqual(page.errors, []);
 });
 
-test('sidebar: Incidents, Routing and TV mode sit together at the top, above the groups', async (t) => {
+test('sidebar: Overview, Incidents, Routing and TV mode sit together at the top, above the groups', async (t) => {
   if (!guard(t)) return;
   const page = await newPage();
   await page.goto(P('/')); await page.waitForSelector('.sidebar-nav-link');
   const links = await page.$$eval('.left-sidebar .sidebar-nav-link', (els) => els.map((e) => e.textContent.trim()));
-  assert.deepEqual(links, ['Incidents', 'Routing', 'TV mode ↗']);
+  assert.deepEqual(links, ['Overview', 'Incidents', 'Routing', 'TV mode ↗']);
   const order = await page.evaluate(() => {
     const tv = [...document.querySelectorAll('.sidebar-nav-link')].find((e) => /TV mode/.test(e.textContent));
     const firstGroup = document.querySelector('.sidebar-group-row');
@@ -369,7 +369,7 @@ test('admin: bulk actions only touch ticked rows that are on screen', async (t) 
   assert.deepEqual(changed, [ids.t[1]]);
 });
 
-test('admin: a file that is not a config export is refused, tables scroll on a phone, unknown pages say so', async (t) => {
+test('admin: a file that is not a config export is refused, unknown pages say so', async (t) => {
   if (!guard(t)) return;
   const page = await signedIn();
   await page.goto(A('/settings?tab=data')); await page.waitForSelector('text=Import config');
@@ -377,12 +377,52 @@ test('admin: a file that is not a config export is refused, tables scroll on a p
   await page.waitForSelector('.toast-error'); // used to blank the whole panel
   assert.equal(await page.locator('.modal').count(), 0);
   await page.goto(A('/nope')); await page.waitForSelector('text=Page not found');
-  await page.setViewportSize({ width: 390, height: 800 });
-  for (const p of ['/targets', '/groups']) {
-    await page.goto(A(p)); await page.waitForSelector('tbody tr');
-    assert.ok(await page.$eval('.table-wrap', (e) => e.scrollWidth > e.clientWidth && getComputedStyle(e).overflowX === 'auto'), `${p}: the action buttons must be reachable`);
+  assert.deepEqual(page.errors, []);
+});
+
+test('admin: no table hides anything off to the side, on a desktop, tablet or phone', async (t) => {
+  if (!guard(t)) return;
+  const page = await signedIn();
+  for (const p of ['/', '/targets', '/groups', '/incidents', '/maintenance', '/settings?tab=users', '/settings?tab=audit']) {
+    await page.goto(A(p)); await page.waitForLoadState('networkidle');
+    for (const width of [1280, 1024, 900, 821, 820, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      const over = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('.main, .table-wrap')].map((e) => e.scrollWidth - e.clientWidth).filter((n) => n > 1));
+      assert.deepEqual(over, [], `${p} at ${width}px`);
+    }
   }
   assert.deepEqual(page.errors, []);
+});
+
+test('admin: a dashboard tile opens the matching targets, and Back keeps the filter', async (t) => {
+  if (!guard(t)) return;
+  const page = await signedIn();
+  await page.route('**/api/admin/targets', async (route) => {
+    const res = await route.fetch(); const body = await res.json();
+    // Bravo is switched off and Charlie is in maintenance: neither counts as down on the tile, so neither may be listed
+    for (const x of body) { x.status = 'DOWN'; x.enabled = x.name === 'Bravo' ? 0 : 1; x.in_maintenance = x.name !== 'Alpha'; }
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.goto(A('/')); await page.click('.tile:has-text("Down"):has-text("1")');
+  await page.waitForSelector('tbody tr'); assert.equal(await page.locator('tbody tr').count(), 1);
+  assert.match(await page.textContent('tbody tr'), /Alpha/);
+  await page.click('.nav-link:has-text("Groups")'); await page.waitForSelector('h1:text-is("Groups")'); await page.goBack();
+  await page.waitForSelector('button[aria-pressed="true"]:text-is("DOWN")');
+  await page.click('text=Clear filters'); await page.waitForSelector('tr:has-text("Bravo")');
+  assert.deepEqual(page.errors, []);
+});
+
+test('public: lists fit a phone and a small tablet', async (t) => {
+  if (!guard(t)) return;
+  const page = await newPage();
+  for (const p of ['/', '/incidents', '/routing', `/group/${ids.g}?view=list`]) {
+    await page.goto(P(p)); await page.waitForLoadState('networkidle');
+    for (const width of [1061, 900, 821, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      const over = await page.evaluate(() => [...document.querySelectorAll('.content-area, .panel, .panel > div')].map((e) => e.scrollWidth - e.clientWidth).filter((n) => n > 1));
+      assert.deepEqual(over, [], `${p} at ${width}px`);
+    }
+  }
 });
 
 test('public: server errors are not reported as "not found", and an unprobed site does not claim to be fine', async (t) => {

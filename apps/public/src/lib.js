@@ -29,6 +29,15 @@ export function fmtAgo(ts) {
 }
 
 export const fmtTs = (ts) => (ts ? new Date(ts * 1000).toLocaleString() : '—');
+// Without seconds, for lists: "22 Dec, 14:05", with the year only when it isn't this one
+export function fmtWhen(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts * 1000);
+  return d.toLocaleString([], {
+    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+    year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
+  });
+}
 
 // A target in a maintenance window is shown as MAINTENANCE whatever its probe says
 export const effectiveStatus = (t) => (t.in_maintenance ? 'MAINTENANCE' : t.status);
@@ -46,11 +55,12 @@ export function worstStatus(targets) {
 
 export const STATUS_LABEL = { UP: 'Up', DEGRADED: 'Degraded', DOWN: 'Down', MAINTENANCE: 'Maintenance', UNKNOWN: 'Unknown' };
 
-export function latencyColor(ms) {
-  if (ms == null) return 'var(--text)';
-  if (ms < 50) return 'var(--success)';
-  if (ms < 150) return 'var(--warning)';
-  return 'var(--danger)';
+// Coloured only when a target is slower than its own 7-day average. By raw milliseconds everything on the
+// other side of the world would be red all day, which says where it is and not that anything is wrong.
+export const slowerThanUsual = (ms, usual) => ms != null && usual != null && ms - usual >= 5 && ms / usual >= 1.2;
+export function latencyColor(ms, usual) {
+  if (!slowerThanUsual(ms, usual)) return 'var(--text)';
+  return ms / usual >= 2 && ms - usual >= 20 ? 'var(--danger)' : 'var(--warning)';
 }
 export function lossColor(pct) {
   if (pct == null) return 'var(--text-muted)';

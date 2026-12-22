@@ -130,16 +130,17 @@ export default function Maintenance() {
 
   const row = (w) => (
     <tr key={w.id}>
-      <td style={{ fontWeight: 500 }}>{w.name}</td>
-      <td className="muted">{w.scope_name}</td>
-      <td>
+      <td className="cell-name">{w.name}</td>
+      <td className="muted" data-label="Applies to">{w.scope_name}</td>
+      <td data-label="When">
         {w.active
           ? <>until {fmtDateTime(w.occurrence_end)}<div className="muted" style={{ fontSize: 11 }}>{fmtDuration(w.occurrence_end - Math.floor(Date.now() / 1000))} left</div></>
-          : <>{fmtDateTime(w.occurrence_start)}<div className="muted" style={{ fontSize: 11 }}>{fmtDuration(w.occurrence_end - w.occurrence_start)} long</div></>}
+          // a finished window has no next occurrence; show when it ran
+          : <>{fmtDateTime(w.occurrence_start ?? w.starts_at)}<div className="muted" style={{ fontSize: 11 }}>{fmtDuration((w.occurrence_end ?? w.ends_at) - (w.occurrence_start ?? w.starts_at))} long</div></>}
       </td>
-      <td className="muted" style={{ fontSize: 12 }}>{REPEAT[w.repeat]}</td>
+      <td className="muted" data-label="Repeat" style={{ fontSize: 12 }}>{REPEAT[w.repeat]}</td>
       <td>
-        <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+        <div className="row-actions">
           {!w.finished && <button className="btn-ghost btn-sm" onClick={() => setEditing({
             ...w, scope_id: w.scope_id ?? '', starts_at: toLocalInput(w.starts_at), ends_at: toLocalInput(w.ends_at),
           })}>Edit</button>}
@@ -151,7 +152,7 @@ export default function Maintenance() {
 
   const table = (rows) => (
     <div className="table-wrap">
-      <table>
+      <table className="stack">
         <thead><tr><th>Name</th><th>Applies to</th><th>When</th><th>Repeat</th><th></th></tr></thead>
         <tbody>{rows.map(row)}</tbody>
       </table>

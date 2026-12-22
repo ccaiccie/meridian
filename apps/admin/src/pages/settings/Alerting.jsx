@@ -6,6 +6,7 @@ import Toast from '../../components/Toast';
 import { useToast } from '../../hooks/useToast';
 import { useConfirm } from '../../components/ConfirmDialog';
 import Field from '../../components/Field';
+import { fmtDateTime, fmtExact } from '../../lib';
 import Modal from '../../components/Modal';
 
 const CHANNELS = {
@@ -190,26 +191,26 @@ export default function Alerting() {
         <LoadError query={channels} what="notification channels" />
         {channels.isLoading || (channels.isError && !channels.data) ? null : channels.data.length > 0 ? (
           <div className="table-wrap">
-            <table>
+            <table className="stack">
               <thead><tr><th>Name</th><th>Type</th><th>Scope</th><th>Last delivery</th><th>On</th><th></th></tr></thead>
               <tbody>
                 {channels.data.map((ch) => (
                   <tr key={ch.id}>
-                    <td style={{ fontWeight: 500 }}>{ch.name}</td>
-                    <td style={{ fontSize: 12 }}>{CHANNELS[ch.type]?.label || ch.type}{PAGING.has(ch.type) && <span className="badge badge-ack" style={{ marginLeft: 6 }}>pages</span>}</td>
-                    <td className="muted" style={{ fontSize: 12 }}>
+                    <td className="cell-name">{ch.name}</td>
+                    <td data-label="Type" style={{ fontSize: 12 }}>{CHANNELS[ch.type]?.label || ch.type}{PAGING.has(ch.type) && <span className="badge badge-ack" style={{ marginLeft: 6 }}>pages</span>}</td>
+                    <td className="muted" data-label="Scope" style={{ fontSize: 12 }}>
                       {ch.group_ids?.length ? ch.group_ids.map((id) => groups.data?.find((g) => g.id === id)?.name || `#${id}`).join(', ') : 'All groups'}
                       {!ch.send_recovery && ' · no recoveries'}
                     </td>
-                    <td style={{ fontSize: 12 }}>
+                    <td data-label="Last delivery" style={{ fontSize: 12 }}>
                       {ch.last_error
-                        ? <span style={{ color: 'var(--danger)' }} title={ch.last_error}>✕ failed {new Date(ch.last_error_at * 1000).toLocaleString()}<div className="muted" style={{ fontSize: 11, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ch.last_error}</div></span>
-                        : ch.last_ok_at ? <span style={{ color: 'var(--success)' }}>✓ {new Date(ch.last_ok_at * 1000).toLocaleString()}</span>
+                        ? <span style={{ color: 'var(--danger)' }} title={ch.last_error}>✕ failed {fmtDateTime(ch.last_error_at)}<div className="muted" style={{ fontSize: 11, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ch.last_error}</div></span>
+                        : ch.last_ok_at ? <span style={{ color: 'var(--success)' }} title={fmtExact(ch.last_ok_at)}>✓ {fmtDateTime(ch.last_ok_at)}</span>
                         : <span className="muted">not used yet</span>}
                     </td>
-                    <td><Toggle label={`Enable ${ch.name}`} checked={!!ch.enabled} onChange={() => toggle(ch)} /></td>
+                    <td data-label="On"><Toggle label={`Enable ${ch.name}`} checked={!!ch.enabled} onChange={() => toggle(ch)} /></td>
                     <td>
-                      <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                      <div className="row-actions">
                         <button className="btn-ghost btn-sm" disabled={testing === ch.id} onClick={() => test(ch)}>{testing === ch.id ? 'Sending…' : 'Test'}</button>
                         <button className="btn-ghost btn-sm" onClick={() => setEditing(ch)}>Edit</button>
                         <button className="btn-danger btn-sm" onClick={() => remove(ch)}>Delete</button>

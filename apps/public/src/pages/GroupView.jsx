@@ -50,9 +50,9 @@ function TargetCard({ target, series, loading }) {
       </Lazy>
 
       <div className="target-card-stats">
-        {target.latency_min != null && <div className="target-card-stat"><span className="target-card-stat-val" style={{ color: 'var(--success)' }}>{fmtMs(target.latency_min)}</span><span>min</span></div>}
-        <div className="target-card-stat"><span className="target-card-stat-val" style={{ color: latencyColor(target.latency_avg) }}>{fmtMs(target.latency_avg)}</span><span>avg</span></div>
-        {target.latency_max != null && <div className="target-card-stat"><span className="target-card-stat-val" style={{ color: 'var(--warning)' }}>{fmtMs(target.latency_max)}</span><span>max</span></div>}
+        {target.latency_min != null && <div className="target-card-stat"><span className="target-card-stat-val">{fmtMs(target.latency_min)}</span><span>min</span></div>}
+        <div className="target-card-stat"><span className="target-card-stat-val" style={{ color: latencyColor(target.latency_avg, target.latency_7d) }}>{fmtMs(target.latency_avg)}</span><span>avg</span></div>
+        {target.latency_max != null && <div className="target-card-stat"><span className="target-card-stat-val">{fmtMs(target.latency_max)}</span><span>max</span></div>}
         <div className="target-card-stat"><span className="target-card-stat-val" style={{ color: lossColor(target.packet_loss) }}>{fmtPct(target.packet_loss)}</span><span>loss</span></div>
         {age && <div className="target-card-stat" style={{ marginLeft: 'auto' }}><span style={{ fontSize: 11, color: 'var(--text-dim)' }}>{age}</span></div>}
       </div>
@@ -63,7 +63,7 @@ function TargetCard({ target, series, loading }) {
 function ListView({ targets }) {
   return (
     <div className="panel" style={{ padding: 0, overflowX: 'auto' }}>
-      <table className="list-table">
+      <table className="list-table target-list">
         <thead>
           <tr><th>Status</th><th>Target</th><th>Host</th><th>Avg</th><th>Min</th><th>Max</th><th>Loss</th><th>Uptime 24h</th><th>Checked</th></tr>
         </thead>
@@ -73,7 +73,7 @@ function ListView({ targets }) {
               <td><StatusBadge status={effectiveStatus(t)} /></td>
               <td><Link to={`/target/${t.id}`} style={{ fontWeight: 500 }}>{t.name}</Link></td>
               <td className="mono muted">{t.host}</td>
-              <td style={{ color: latencyColor(t.latency_avg) }}>{fmtMs(t.latency_avg)}</td>
+              <td style={{ color: latencyColor(t.latency_avg, t.latency_7d) }}>{fmtMs(t.latency_avg)}</td>
               <td className="muted">{fmtMs(t.latency_min)}</td>
               <td className="muted">{fmtMs(t.latency_max)}</td>
               <td style={{ color: lossColor(t.packet_loss) }}>{fmtPct(t.packet_loss)}</td>

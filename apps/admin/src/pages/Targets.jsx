@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useTargets, useGroups, useSettings, useMutate, useBatch, apiFetch } from '../hooks/useApi';
 import Toggle from '../components/Toggle';
 import Toast from '../components/Toast';
@@ -10,8 +11,10 @@ import { useToast } from '../hooks/useToast';
 import Field from '../components/Field';
 import Modal from '../components/Modal';
 
-const ALL_STATUSES = ['UP', 'DEGRADED', 'DOWN', 'UNKNOWN'];
-const STATUS_CLASS = { UP: 'badge-up', DEGRADED: 'badge-degraded', DOWN: 'badge-down', UNKNOWN: 'badge-unknown' };
+const ALL_STATUSES = ['UP', 'DEGRADED', 'DOWN', 'MAINTENANCE', 'UNKNOWN', 'DISABLED'];
+// What the status filter goes by. The same split as the dashboard tiles, so a tile's number matches the list it opens
+const filterStatus = (t) => (!t.enabled ? 'DISABLED' : t.in_maintenance ? 'MAINTENANCE' : t.status);
+const STATUS_CLASS = { UP: 'badge-up', DEGRADED: 'badge-degraded', DOWN: 'badge-down', MAINTENANCE: 'badge-maint', UNKNOWN: 'badge-unknown' };
 
 function parseBulkLines(text) {
   return text
@@ -127,9 +130,11 @@ export default function Targets() {
   const [editing, setEditing] = useState(null);
   const [adding, setAdding] = useState(false);
   const [bulkAdding, setBulkAdding] = useState(false);
-  const [filterGroup, setFilterGroup] = useState('');
-  const [statusFilter, setStatusFilter] = useState(new Set());
-  const [search, setSearch] = useState('');
+  // The filters live in the address, so other pages can link to a filtered list and Back returns to it
+  const [params, setParams] = useSearchParams();
+  const filterGroup = params.get('group') || '';
+  const search = params.get('q') || '';
+  const statusFilter = new Set((params.get('status') || '').split(',').filter((s) => ALL_STATUSES.includes(s)));
   const [selected, setSelected] = useState(new Set());
   const [runningTrace, setRunningTrace] = useState(new Set());
   const ask = useConfirm();
@@ -139,13 +144,19 @@ export default function Targets() {
 
   function clearSelection() { setSelected(new Set()); }
 
-  function toggleStatus(s) {
-    setStatusFilter((prev) => {
-      const next = new Set(prev);
-      if (next.has(s)) next.delete(s); else next.add(s);
+  function setFilter(key, value) {
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (value) next.set(key, value); else next.delete(key);
       return next;
-    });
+    }, { replace: true });
     clearSelection();
+  }
+
+  function toggleStatus(s) {
+    const next = new Set(statusFilter);
+    if (next.has(s)) next.delete(s); else next.add(s);
+    setFilter('status', [...next].join(','));
   }
 
   async function toggleEnabled(t) {
@@ -199,7 +210,7 @@ export default function Targets() {
   const q = search.trim().toLowerCase();
   const displayed = targets.data
     ?.filter((t) => !filterGroup || t.group_id === Number(filterGroup))
-    ?.filter((t) => statusFilter.size === 0 || statusFilter.has(t.status))
+    ?.filter((t) => statusFilter.size === 0 || statusFilter.has(filterStatus(t)))
     ?.filter((t) => !q || t.name.toLowerCase().includes(q) || t.host.toLowerCase().includes(q));
 
   const displayedIds = new Set(displayed?.map((t) => t.id) || []);
@@ -248,8 +259,8 @@ export default function Targets() {
           aria-label="Search targets"
           placeholder="Search name or host…"
           value={search}
-          onChange={(e) => { setSearch(e.target.value); clearSelection(); }}
-          style={{ width: 200 }}
+          onChange={(e) => setFilter('q', e.target.value)}
+          className="filter-search"
         />
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -257,7 +268,7 @@ export default function Targets() {
           <select
             aria-label="Filter by group"
             value={filterGroup}
-            onChange={(e) => { setFilterGroup(e.target.value); clearSelection(); }}
+            onChange={(e) => setFilter('group', e.target.value)}
             style={{ width: 'auto', minWidth: 160 }}
           >
             <option value="">All groups</option>
@@ -265,15 +276,14 @@ export default function Targets() {
           </select>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Status:</span>
           {ALL_STATUSES.map((s) => (
             <button
               key={s}
               aria-pressed={statusFilter.has(s)}
               onClick={() => toggleStatus(s)}
-              className={statusFilter.has(s) ? `badge ${STATUS_CLASS[s]}` : 'btn-ghost btn-sm'}
-              style={{ cursor: 'pointer' }}
+              className={`btn-ghost btn-sm filter-btn${statusFilter.has(s) ? ` on ${STATUS_CLASS[s] || 'badge-unknown'}` : ''}`}
             >
               {s}
             </button>
@@ -281,28 +291,31 @@ export default function Targets() {
         </div>
 
         {filtersActive && (
-          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{displayed?.length} target{displayed?.length !== 1 ? 's' : ''}</span>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{displayed?.length} target{displayed?.length !== 1 ? 's' : ''}{' · '}
+            <button className="btn-link" onClick={() => { setParams({}, { replace: true }); clearSelection(); }}>Clear filters</button>
+          </span>
         )}
       </div>
 
       <div className="card table-wrap">
-        <table>
+        <table className="stack">
           <thead>
             <tr>
-              <th style={{ width: 32 }}>
-                <input
-                  type="checkbox"
-                  aria-label="Select all"
-                  checked={allSelected}
-                  ref={(el) => { if (el) el.indeterminate = someSelected; }}
-                  onChange={toggleAll}
-                />
+              <th className="pick">
+                <label>
+                  <input
+                    type="checkbox"
+                    aria-label="Select all"
+                    checked={allSelected}
+                    ref={(el) => { if (el) el.indeterminate = someSelected; }}
+                    onChange={toggleAll}
+                  />
+                  <span>Select all</span>
+                </label>
               </th>
-              <th>Name</th>
+              <th>Target</th>
               <th>Group</th>
-              <th>Host</th>
-              <th>Type</th>
-              <th>Interval</th>
+              <th>Probe</th>
               <th>Status</th>
               <th>Enabled</th>
               <th></th>
@@ -311,22 +324,20 @@ export default function Targets() {
           <tbody>
             {displayed?.map((t) => (
               <tr key={t.id} style={{ background: selected.has(t.id) ? 'rgba(123,97,255,0.06)' : undefined }}>
-                <td>
-                  <input type="checkbox" aria-label={`Select ${t.name}`} checked={selected.has(t.id)} onChange={() => toggleSelect(t.id)} />
+                <td className="pick">
+                  <label><input type="checkbox" aria-label={`Select ${t.name}`} checked={selected.has(t.id)} onChange={() => toggleSelect(t.id)} /></label>
                 </td>
-                <td>{t.name}{(!t.is_public || !t.group_is_public) && <span className="badge badge-unknown" style={{ marginLeft: 8 }} title={!t.group_is_public ? 'Its group is private' : 'Hidden from the public dashboard'}>private</span>}</td>
-                <td style={{ color: 'var(--text-muted)' }}>{t.group_name}</td>
-                <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{t.host}</td>
-                <td style={{ textTransform: 'uppercase', fontSize: 11 }}>{t.probe_type}</td>
-                <td>{t.interval_seconds}s</td>
-                <td>
+                <td className="cell-name">{t.name}{(!t.is_public || !t.group_is_public) && <span className="badge badge-unknown" style={{ marginLeft: 8 }} title={!t.group_is_public ? 'Its group is private' : 'Hidden from the public dashboard'}>private</span>}<div className="cell-sub mono">{t.host}</div></td>
+                <td className="muted" data-label="Group">{t.group_name}</td>
+                <td className="nowrap" data-label="Probe">{t.probe_type.toUpperCase()} <span className="muted">every {t.interval_seconds}s</span></td>
+                <td data-label="Status">
                   <span className={`badge ${STATUS_CLASS[t.status] || 'badge-unknown'}`}>{t.status}</span>
                   {t.in_maintenance && <span className="badge badge-maint" style={{ marginLeft: 6 }}>maintenance</span>}
                   {t.incident_acknowledged && <span className="badge badge-ack" style={{ marginLeft: 6 }}>ack</span>}
                 </td>
-                <td><Toggle label={`Enable ${t.name}`} checked={!!t.enabled} onChange={() => toggleEnabled(t)} /></td>
+                <td data-label="Enabled"><Toggle label={`Enable ${t.name}`} checked={!!t.enabled} onChange={() => toggleEnabled(t)} /></td>
                 <td>
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div className="row-actions">
                     <button className="btn-ghost btn-sm" onClick={() => setEditing(t)}>Edit</button>
                     <button
                       className="btn-ghost btn-sm"
@@ -340,7 +351,7 @@ export default function Targets() {
               </tr>
             ))}
             {displayed?.length === 0 && (
-              <tr><td colSpan={9} className="muted" style={{ textAlign: 'center', padding: 24 }}>{filtersActive ? 'No targets match.' : 'No targets yet.'}</td></tr>
+              <tr><td colSpan={7} className="muted" style={{ textAlign: 'center', padding: 24 }}>{filtersActive ? 'No targets match.' : 'No targets yet.'}</td></tr>
             )}
           </tbody>
         </table>

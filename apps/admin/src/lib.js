@@ -15,7 +15,16 @@ export function fmtAgo(ts) {
   return `${fmtDuration(Math.floor(Date.now() / 1000) - ts)} ago`;
 }
 
-export const fmtDateTime = (ts) => (ts ? new Date(ts * 1000).toLocaleString() : '—');
+// "22 Dec, 14:05" in the reader's own locale; the year only when it isn't this one
+export function fmtDateTime(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts * 1000);
+  return d.toLocaleString([], {
+    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+    year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
+  });
+}
+export const fmtExact = (ts) => (ts ? new Date(ts * 1000).toLocaleString() : ''); // for tooltips
 
 // <input type="datetime-local"> works in local time without a zone
 export function toLocalInput(ts) {

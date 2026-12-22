@@ -4,6 +4,7 @@ import LoadError from '../../components/LoadError';
 import Toast from '../../components/Toast';
 import { useToast } from '../../hooks/useToast';
 import { Link } from 'react-router-dom';
+import { fmtDateTime, fmtExact } from '../../lib';
 import Field from '../../components/Field';
 import Modal from '../../components/Modal';
 
@@ -73,20 +74,20 @@ export default function Users() {
       </div>
       <LoadError query={users} what="users" />
       <div className="table-wrap">
-        <table>
+        <table className="stack">
           <thead><tr><th>Username</th><th>2FA</th><th>Created</th><th>Last login</th><th></th></tr></thead>
           <tbody>
             {users.data?.map((u) => {
               const isMe = u.id === me.data?.userId;
               return (
                 <tr key={u.id}>
-                  <td>{u.username}{isMe && <span className="badge badge-unknown" style={{ marginLeft: 8 }}>you</span>}</td>
-                  <td>{u.totp_enabled ? <span className="badge badge-up">On</span> : <span className="muted" style={{ fontSize: 12 }}>Off</span>}</td>
-                  <td className="muted" style={{ fontSize: 12 }}>{new Date(u.created_at * 1000).toLocaleDateString()}</td>
-                  <td className="muted" style={{ fontSize: 12 }}>{u.last_login ? new Date(u.last_login * 1000).toLocaleString() : 'Never'}</td>
+                  <td className="cell-name">{u.username}{isMe && <span className="badge badge-unknown" style={{ marginLeft: 8 }}>you</span>}</td>
+                  <td data-label="2FA">{u.totp_enabled ? <span className="badge badge-up">On</span> : <span className="muted" style={{ fontSize: 12 }}>Off</span>}</td>
+                  <td className="muted" data-label="Created" style={{ fontSize: 12 }}>{new Date(u.created_at * 1000).toLocaleDateString()}</td>
+                  <td className="muted" data-label="Last login" style={{ fontSize: 12 }} title={fmtExact(u.last_login)}>{u.last_login ? fmtDateTime(u.last_login) : 'Never'}</td>
                   <td>
-                    <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-                      {isMe ? <Link to="/settings?tab=account" className="btn-ghost btn-sm btn-as-link">My account</Link> : (<>
+                    <div className="row-actions">
+                      {isMe ? <Link to="/settings?tab=account" className="btn-as-link">My account</Link> : (<>
                         <button className="btn-ghost btn-sm" onClick={() => setOpen({ form: 'password', user: u })}>Reset password</button>
                         {u.totp_enabled ? <button className="btn-ghost btn-sm" onClick={() => setOpen({ form: '2fa', user: u })}>Reset 2FA</button> : null}
                         <button className="btn-danger btn-sm" onClick={() => setOpen({ form: 'delete', user: u })}>Delete</button>

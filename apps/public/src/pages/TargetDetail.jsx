@@ -6,7 +6,7 @@ import {
 import LatencyChart from '../components/LatencyChart';
 import TraceroutePanel from '../components/Traceroute';
 import StatusBadge from '../components/StatusBadge';
-import { copyText, fmtDuration, fmtMs, fmtTs } from '../lib';
+import { copyText, fmtDuration, fmtMs, fmtTs, fmtWhen } from '../lib';
 
 const RANGES = ['1h', '6h', '12h', '24h', '7d', '30d', '3mo'];
 
@@ -76,7 +76,7 @@ function IncidentList({ targetId }) {
         <div key={i.id} className="incident-row static">
           <span className={`incident-dot ${i.ongoing ? 'down' : 'ok'}`} />
           <span className="incident-name">{i.ongoing ? 'Ongoing' : 'Resolved'}{i.during_maintenance && <span className="badge badge-maint" style={{ marginLeft: 8 }}>maintenance</span>}</span>
-          <span className="muted">{fmtDuration(i.duration_seconds)} · {fmtTs(i.started_at)}</span>
+          <span className="muted incident-meta" title={fmtTs(i.started_at)}>{fmtDuration(i.duration_seconds)} · {fmtWhen(i.started_at)}</span>
         </div>
       ))}
     </div>
@@ -190,9 +190,9 @@ export default function TargetDetail() {
 
       {/* Latency over the visible range (or the zoomed part of it) */}
       <div className="uptime-strip">
-        {[['Min', stats.min, 'var(--success)'], ['Avg', stats.avg, 'var(--accent)'], ['Max', stats.max, 'var(--warning)']].map(([label, v, color]) => (
+        {[['Min', stats.min], ['Avg', stats.avg], ['Max', stats.max]].map(([label, v]) => (
           <div key={label} className="uptime-chip">
-            <div className="uptime-pct" style={{ color }}>{fmtMs(v)}</div>
+            <div className="uptime-pct" style={{ color: 'var(--text)' }}>{fmtMs(v)}</div>
             <div className="uptime-label">{label}</div>
           </div>
         ))}

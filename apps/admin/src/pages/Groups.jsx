@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useGroups, useMutate, useBatch } from '../hooks/useApi';
 import LoadError from '../components/LoadError';
 import Toast from '../components/Toast';
@@ -124,7 +125,7 @@ export default function Groups() {
       <LoadError query={groups} what="groups" />
 
       <div className="card table-wrap">
-        <table>
+        <table className="stack">
           <thead>
             <tr>
               <th style={{ width: 32 }}></th>
@@ -150,16 +151,17 @@ export default function Groups() {
                 }}
               >
                 <td
+                  className="drag"
                   style={{ cursor: 'grab', color: 'var(--text-muted)', textAlign: 'center', fontSize: 16, userSelect: 'none' }}
                   title="Drag to reorder"
                 >
                   ⠿
                 </td>
-                <td>{g.name}{!g.is_public && <span className="badge badge-unknown" style={{ marginLeft: 8 }} title="Not shown on the public dashboard">private</span>}</td>
-                <td style={{ color: 'var(--text-muted)' }}>{g.description || '—'}</td>
-                <td>{g.target_count}</td>
+                <td className="cell-name">{g.name}{!g.is_public && <span className="badge badge-unknown" style={{ marginLeft: 8 }} title="Not shown on the public dashboard">private</span>}</td>
+                <td className="muted" data-label="Description">{g.description || '—'}</td>
+                <td data-label="Targets">{g.target_count > 0 ? <Link to={`/targets?group=${g.id}`} title={`Show the targets in ${g.name}`}>{g.target_count}</Link> : 0}</td>
                 <td>
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div className="row-actions">
                     <button className="btn-ghost btn-sm" onClick={() => move(g, -1)} disabled={i === 0 || order.isPending} title="Move up" aria-label={`Move ${g.name} up`}>↑</button>
                     <button className="btn-ghost btn-sm" onClick={() => move(g, 1)} disabled={i === sorted.length - 1 || order.isPending} title="Move down" aria-label={`Move ${g.name} down`}>↓</button>
                     {g.target_count > 0 && (

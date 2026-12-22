@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useMutate, useSettings, useBackups, apiFetch } from '../../hooks/useApi';
-import { downloadFile } from '../../lib';
+import { downloadFile, fmtDateTime, fmtExact } from '../../lib';
 import LoadError from '../../components/LoadError';
 import Toast from '../../components/Toast';
 import { useToast } from '../../hooks/useToast';
@@ -128,8 +128,8 @@ function Backups({ toast }) {
         <span className="muted help">0 turns nightly backups off.</span>
       </form>
       {q.data.files.length === 0 ? <div className="muted help">No automatic backups yet.</div> : (
-        <div className="table-wrap"><table className="list-table"><thead><tr><th>Backup</th><th>Taken</th><th>Size</th></tr></thead><tbody>
-          {q.data.files.map((f) => <tr key={f.name}><td><code>{f.name}</code></td><td>{new Date(f.at * 1000).toLocaleString()}</td><td>{mb(f.size)}</td></tr>)}
+        <div className="table-wrap"><table className="stack"><thead><tr><th>Backup</th><th>Taken</th><th>Size</th></tr></thead><tbody>
+          {q.data.files.map((f) => <tr key={f.name}><td className="cell-name"><code>{f.name}</code></td><td data-label="Taken" title={fmtExact(f.at)}>{fmtDateTime(f.at)}</td><td data-label="Size">{mb(f.size)}</td></tr>)}
         </tbody></table></div>
       )}
     </div>

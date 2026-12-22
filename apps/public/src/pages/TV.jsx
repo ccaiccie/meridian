@@ -5,7 +5,7 @@ import { useSummary, useGroups, useIncidents, useGroupResults, useTargetResults,
 import LatencyChart from '../components/LatencyChart';
 import StatusBadge from '../components/StatusBadge';
 import { applyTheme, initialTheme } from '../components/ThemeToggle';
-import { fmtMs, fmtPct, fmtDuration, fmtAgo, effectiveStatus, staleSeconds, worstStatus, latencyColor, lossColor } from '../lib';
+import { fmtMs, fmtPct, fmtDuration, fmtAgo, effectiveStatus, staleSeconds, worstStatus, latencyColor, lossColor, slowerThanUsual } from '../lib';
 
 /*
  * Wall-board mode:  /tv
@@ -151,7 +151,7 @@ function Latency({ groups }) {
   // "Slower than usual": each target against its own 7-day norm. Ranking by raw latency only ever
   // shows which countries are far away, which is never news.
   const slower = all
-    .filter((t) => t.latency_avg != null && t.latency_7d != null && t.latency_avg - t.latency_7d >= 5 && t.latency_avg / t.latency_7d >= 1.2)
+    .filter((t) => slowerThanUsual(t.latency_avg, t.latency_7d))
     .sort((a, b) => b.latency_avg / b.latency_7d - a.latency_avg / a.latency_7d).slice(0, 8)
     .map((t) => ({ id: t.id, name: t.name, v: t.latency_avg - t.latency_7d, ratio: t.latency_avg / t.latency_7d }));
   const lossy = all.filter((t) => t.packet_loss > 0).sort((a, b) => b.packet_loss - a.packet_loss).slice(0, 8).map((t) => ({ id: t.id, name: t.name, v: t.packet_loss }));
@@ -188,7 +188,7 @@ function GroupScene({ group }) {
     <div className="tv-cards">
       {targets.map((t) => (
         <div key={t.id} className={`tv-card ${effectiveStatus(t).toLowerCase()}`}>
-          <div className="tv-card-head"><b>{t.name}</b><span style={{ color: latencyColor(t.latency_avg) }}>{fmtMs(t.latency_avg, 0)}</span></div>
+          <div className="tv-card-head"><b>{t.name}</b><span style={{ color: latencyColor(t.latency_avg, t.latency_7d) }}>{fmtMs(t.latency_avg, 0)}</span></div>
           <LatencyChart data={series.data?.targets?.[t.id]} probeType={t.probe_type} range="12h" mini height={110} />
         </div>
       ))}

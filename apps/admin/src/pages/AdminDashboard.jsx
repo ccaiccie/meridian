@@ -6,11 +6,17 @@ import Toast from '../components/Toast';
 import { useToast } from '../hooks/useToast';
 import { fmtDuration, fmtDateTime } from '../lib';
 
+// A long outage list shouldn't push everything else off the page
+function Names({ targets, status }) {
+  const more = targets.length - 5;
+  return <>{targets.slice(0, 5).map((t) => t.name).join(', ')}{more > 0 && <> and <Link to={`/targets?status=${status}`}>{more} more</Link></>}</>;
+}
+
 const TILES = [
   { key: 'UP', label: 'Up', color: 'var(--success)', bg: 'rgba(34,197,94,0.08)', border: 'rgba(34,197,94,0.25)' },
   { key: 'DEGRADED', label: 'Degraded', color: 'var(--warning)', bg: 'rgba(245,158,11,0.08)', border: 'rgba(245,158,11,0.25)' },
   { key: 'DOWN', label: 'Down', color: 'var(--danger)', bg: 'rgba(239,68,68,0.08)', border: 'rgba(239,68,68,0.25)' },
-  { key: 'MAINT', label: 'Maintenance', color: 'var(--maint)', bg: 'rgba(139,92,246,0.1)', border: 'rgba(139,92,246,0.3)' },
+  { key: 'MAINTENANCE', label: 'Maintenance', color: 'var(--maint)', bg: 'rgba(139,92,246,0.1)', border: 'rgba(139,92,246,0.3)' },
   { key: 'UNKNOWN', label: 'Unknown', color: 'var(--text-muted)', bg: 'rgba(148,163,184,0.08)', border: 'rgba(148,163,184,0.2)' },
 ];
 
@@ -29,8 +35,8 @@ export default function AdminDashboard() {
   const ackMut = useMutate(['admin-incidents']);
 
   const enabled = (targets.data || []).filter((t) => t.enabled);
-  const counts = { UP: 0, DEGRADED: 0, DOWN: 0, MAINT: 0, UNKNOWN: 0 };
-  for (const t of enabled) counts[t.in_maintenance ? 'MAINT' : (t.status in counts ? t.status : 'UNKNOWN')]++;
+  const counts = { UP: 0, DEGRADED: 0, DOWN: 0, MAINTENANCE: 0, UNKNOWN: 0 };
+  for (const t of enabled) counts[t.in_maintenance ? 'MAINTENANCE' : (t.status in counts ? t.status : 'UNKNOWN')]++;
 
   function dismissRecovery() {
     try { sessionStorage.removeItem(RECOVERY_KEY); } catch { /* storage blocked */ }
@@ -72,10 +78,10 @@ export default function AdminDashboard() {
 
       <div className="tiles">
         {TILES.map((t) => (
-          <div key={t.key} className="card tile" style={{ background: t.bg, borderColor: t.border }}>
+          <Link key={t.key} to={`/targets?status=${t.key}`} className="card tile" style={{ background: t.bg, borderColor: t.border }}>
             <div className="tile-label" style={{ color: t.color }}>{t.label}</div>
             <div className="tile-value" style={{ color: t.color }}>{!targets.data ? '—' : counts[t.key]}</div>
-          </div>
+          </Link>
         ))}
       </div>
 
@@ -85,15 +91,15 @@ export default function AdminDashboard() {
         </h2>
         {open.length > 0 && (
           <div className="table-wrap">
-            <table>
+            <table className="stack">
               <thead><tr><th>Target</th><th>Group</th><th>Down for</th><th></th></tr></thead>
               <tbody>
                 {open.map((i) => (
                   <tr key={i.id}>
-                    <td style={{ fontWeight: 500 }}>{i.target_name}<div className="mono muted" style={{ fontSize: 11 }}>{i.target_host}</div></td>
-                    <td className="muted">{i.group_name}</td>
-                    <td>{fmtDuration(Math.floor(Date.now() / 1000) - i.started_at)}</td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td className="cell-name">{i.target_name}<div className="cell-sub mono">{i.target_host}</div></td>
+                    <td className="muted" data-label="Group">{i.group_name}</td>
+                    <td className="nowrap" data-label="Down for">{fmtDuration(Math.floor(Date.now() / 1000) - i.started_at)}</td>
+                    <td className="end">
                       {i.ack_at ? <span className="badge badge-ack">Acknowledged by {i.ack_by}</span>
                         : i.maintenance ? <span className="badge badge-maint">Maintenance</span>
                         : <button className="btn-sm" disabled={ackMut.isPending} onClick={() => quickAck(i)}>Acknowledge</button>}
@@ -106,8 +112,8 @@ export default function AdminDashboard() {
         )}
         {(pending.length > 0 || degraded.length > 0) && (
           <p className="muted help" style={{ marginTop: 12 }}>
-            {pending.length > 0 && <>Failing but not yet confirmed: {pending.map((t) => t.name).join(', ')}. </>}
-            {degraded.length > 0 && <>Degraded (partial packet loss): {degraded.map((t) => t.name).join(', ')}. </>}
+            {pending.length > 0 && <>Failing but not yet confirmed: <Names targets={pending} status="DOWN" />. </>}
+            {degraded.length > 0 && <>Degraded (partial packet loss): <Names targets={degraded} status="DEGRADED" />. </>}
           </p>
         )}
         <p style={{ marginTop: 12, fontSize: 13 }}><Link to="/incidents">All incidents →</Link></p>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useIncidents } from '../hooks/useApi';
-import { fmtDuration, fmtTs } from '../lib';
+import { fmtDuration, fmtTs, fmtWhen } from '../lib';
 
 const WINDOWS = [{ d: 7, label: '7 days' }, { d: 30, label: '30 days' }, { d: 90, label: '90 days' }];
 
@@ -45,8 +45,8 @@ export default function Incidents() {
                 {i.target_name}<span className="muted"> · {i.group_name}</span>
                 {i.during_maintenance && <span className="badge badge-maint" style={{ marginLeft: 8 }}>maintenance</span>}
               </span>
-              <span className="muted">
-                {i.ongoing ? `Ongoing · ${fmtDuration(i.duration_seconds)}` : `${fmtDuration(i.duration_seconds)}`} · {fmtTs(i.started_at)}
+              <span className="muted incident-meta" title={fmtTs(i.started_at)}>
+                {i.ongoing ? `Ongoing · ${fmtDuration(i.duration_seconds)}` : `${fmtDuration(i.duration_seconds)}`} · {fmtWhen(i.started_at)}
               </span>
             </Link>
           ))}
