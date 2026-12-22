@@ -50,7 +50,7 @@ function client() {
     try { json = JSON.parse(text); } catch { json = text; }
     return { status: res.status, body: json };
   };
-  return { call, jar, get: (u) => call('GET', u), post: (u, b) => call('POST', u, b ?? {}), put: (u, b) => call('PUT', u, b), del: (u) => call('DELETE', u) };
+  return { call, jar, get: (u) => call('GET', u), post: (u, b) => call('POST', u, b ?? {}), put: (u, b) => call('PUT', u, b), del: (u, b) => call('DELETE', u, b) };
 }
 
 test.before(async () => {
@@ -137,7 +137,9 @@ test('password change needs the current password and signs out other sessions', 
 
 test('the reset endpoint is for other admins only', async () => {
   assert.equal((await alice.put('/api/admin/users/1/password', { password: 'sneaky-password-789' })).status, 400);
-  assert.equal((await alice.put('/api/admin/users/2/password', { password: 'bobs-new-password-1' })).status, 200);
+  assert.equal((await alice.put('/api/admin/users/2/password', { password: 'bobs-new-password-1' })).status, 400, 'needs your own password too');
+  assert.equal((await alice.put('/api/admin/users/2/password', { password: 'bobs-new-password-1', current_password: 'wrong-password' })).status, 403);
+  assert.equal((await alice.put('/api/admin/users/2/password', { password: 'bobs-new-password-1', current_password: 'second-password-456' })).status, 200);
 });
 
 test('2FA: enrol, login with code, replay blocked, recovery code single-use', async () => {
@@ -183,7 +185,8 @@ test('2FA: enrol, login with code, replay blocked, recovery code single-use', as
 
 test('another admin can reset 2FA (lost device) but you cannot reset your own that way', async () => {
   assert.equal((await alice.del('/api/admin/users/1/2fa')).status, 400);
-  assert.equal((await alice.del('/api/admin/users/2/2fa')).status, 200);
+  assert.equal((await alice.del('/api/admin/users/2/2fa')).status, 400, 'needs your own password too');
+  assert.equal((await alice.del('/api/admin/users/2/2fa', { current_password: 'second-password-456' })).status, 200);
 });
 
 test('maintenance windows: validation, CRUD, active state, metrics', async () => {
@@ -318,6 +321,41 @@ test('sliding never extends a session beyond its maximum age', async () => {
   const { changes } = require('../server/db/db').getDb().prepare('UPDATE admin_sessions SET created_at = unixepoch() - 8 * 86400 WHERE token_hash = ?').run(hash);
   assert.equal(changes, 1);
   assert.equal((await c.get('/api/admin/auth/me')).status, 401);
+});
+
+test('admin answers are never cacheable, cross-site writes are refused, and plain-HTTP LAN use works', async () => {
+  const c = client();
+  await login(c, 'bob', 'bobs-new-password-1');
+  const cookie = Object.entries(c.jar).map(([k, v]) => `${k}=${v}`).join('; ');
+  const me = await fetch(BASE + '/api/admin/auth/me', { headers: { cookie } });
+  assert.equal(me.headers.get('cache-control'), 'no-store');
+  assert.doesNotMatch(me.headers.get('content-security-policy'), /upgrade-insecure-requests/);
+
+  // Another subdomain can plant a csrf_token cookie of its choosing, so a matching pair proves nothing by itself
+  const write = (site) => fetch(BASE + '/api/admin/groups', {
+    method: 'POST', body: '{"name":"csrf"}',
+    headers: { 'content-type': 'application/json', cookie: `session_token=${c.jar.session_token}; csrf_token=planted`, 'x-csrf-token': 'planted', 'sec-fetch-site': site },
+  });
+  assert.equal((await write('same-site')).status, 403);
+  assert.equal((await write('cross-site')).status, 403);
+  assert.equal((await write('same-origin')).status, 200);
+});
+
+test('creating and deleting users needs your own password', async () => {
+  const u = { username: 'carol', password: 'carols-password-1' };
+  assert.equal((await alice.post('/api/admin/users', u)).status, 400);
+  assert.equal((await alice.post('/api/admin/users', { ...u, current_password: 'wrong-password' })).status, 403);
+  const made = await alice.post('/api/admin/users', { ...u, current_password: 'second-password-456' });
+  assert.equal(made.status, 200);
+  assert.equal((await alice.del(`/api/admin/users/${made.body.id}`)).status, 400);
+  assert.equal((await alice.del(`/api/admin/users/${made.body.id}`, { current_password: 'second-password-456' })).status, 200);
+});
+
+test('create-admin works with both answers piped in, and fails loudly without them', () => {
+  const run = (input) => spawnSync('node', ['scripts/create-admin.js'], { cwd: root, env, input, encoding: 'utf8' });
+  assert.equal(run('piped\npiped-password-1\n').status, 0);
+  assert.ok(require('../server/db/db').getDb().prepare("SELECT 1 FROM admin_users WHERE username = 'piped'").get());
+  assert.equal(run('').status, 1);
 });
 
 // Keep these two last: they use up the failed-attempt budget for bob and for this IP

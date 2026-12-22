@@ -3,7 +3,7 @@
 const { getDb } = require('../../db/db');
 const { getStatus } = require('../../shared/constants');
 const { getTargetStates } = require('../../shared/status');
-const { publicHost } = require('../../shared/hosts');
+const { publicHost, isPrivate } = require('../../shared/hosts');
 const { publicGroup } = require('../../shared/visibility');
 const { buildResultsQuery } = require('../../shared/results');
 const { ResultsRangeSchema } = require('../../shared/schemas');
@@ -68,7 +68,7 @@ module.exports = async function groupRoutes(app) {
         latency_max:  t.latency_max,
         latency_mdev: t.latency_mdev,
         packet_loss:  t.packet_loss,
-        resolved_ip: t.resolved_ip,
+        resolved_ip: isPrivate(t.resolved_ip) ? null : t.resolved_ip,
         uptime_24h: t.uptime_24h,
         last_checked: t.timestamp,
         latency_7d: base.get(t.id) ?? null,

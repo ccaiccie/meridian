@@ -8,6 +8,21 @@ test('isSafeHost rejects option-like and weird hosts', () => {
   for (const bad of ['-f', '--help', '', '.hidden', 'a b', 'a;b', '$(id)', 'x\n', 'a'.repeat(300)]) assert.ok(!h.isSafeHost(bad), JSON.stringify(bad));
 });
 
+test('internal addresses are recognised in every notation', () => {
+  for (const ip of ['10.0.0.1', '172.31.0.1', '192.168.1.1', '127.0.0.1', '100.64.0.1', '::1', 'fd00::1', 'fe80::1', '::ffff:10.0.0.1']) assert.ok(h.isPrivate(ip), ip);
+  for (const ip of ['8.8.8.8', '172.32.0.1', '100.128.0.1', '2606:4700::1111', 'fd.example.com', null]) assert.ok(!h.isPrivate(ip), String(ip));
+});
+
+test('rate limits count an IPv6 /64 as one client', () => {
+  const { clientKey } = require('../server/shared/proxy');
+  assert.equal(clientKey('2001:db8:1:1::1'), clientKey('2001:db8:1:1:ffff:1:2:3'));
+  assert.notEqual(clientKey('2001:db8:1:1::1'), clientKey('2001:db8:1:2::1'));
+  assert.equal(clientKey('2001:db8::1'), '2001:db8:0:0::/64');
+  assert.equal(clientKey('::1'), '0:0:0:0::/64');
+  assert.equal(clientKey('::ffff:203.0.113.7'), '203.0.113.7');
+  assert.equal(clientKey('203.0.113.7'), '203.0.113.7');
+});
+
 test('tcp and http targets', () => {
   assert.deepEqual(h.parseTcpTarget('example.com:443'), { host: 'example.com', port: 443 });
   assert.deepEqual(h.parseTcpTarget('[::1]:22'), { host: '::1', port: 22 });

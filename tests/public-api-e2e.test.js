@@ -51,6 +51,7 @@ test.before(async () => {
   ids.urlG = Number(grp('Url Group', 1));
   ids.url = Number(db.prepare("INSERT INTO targets (group_id, name, host, probe_type) VALUES (?, 'Url', 'https://user:s3cret@h.example/x', 'http')").run(ids.urlG).lastInsertRowid);
   db.prepare("INSERT INTO probe_results (target_id, timestamp, packet_loss, error) VALUES (?, ?, 100, 'lookup failed at 10.0.0.53')").run(ids.url, now);
+  db.prepare("INSERT INTO probe_results (target_id, timestamp, latency_avg, packet_loss, resolved_ip) VALUES (?, ?, 5, 0, '10.77.0.9')").run(ids.url, now - 60);
   const hop = JSON.stringify([require('../server/probe/traceroute').parseLine(' 1  192.168.7.1  0.5 ms  0.4 ms  0.4 ms')]);
   db.prepare('INSERT INTO traceroute_cache (target_id, result_json, ran_at) VALUES (?, ?, ?)').run(ids.url, hop, now);
   db.prepare('INSERT INTO traceroute_history (target_id, result_json, ran_at) VALUES (?, ?, ?)').run(ids.url, hop, now);
@@ -187,5 +188,5 @@ test('URL credentials, private hop addresses and raw probe errors never reach th
   }
   const text = all.join();
   assert.ok(text.includes('https://h.example/x'));
-  for (const secret of ['s3cret', '192.168.7.1', '10.0.0.53']) assert.ok(!text.includes(secret), secret);
+  for (const secret of ['s3cret', '192.168.7.1', '10.0.0.53', '10.77.0.9']) assert.ok(!text.includes(secret), secret);
 });

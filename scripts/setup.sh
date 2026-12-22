@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.." # .env and data/ belong in the project, wherever this is run from
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'

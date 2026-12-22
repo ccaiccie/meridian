@@ -5,6 +5,8 @@ const { getDb } = require('../../db/db');
 const { createSession, deleteSession, revokeSessions, verifyPassword, SESSION_DURATION } = require('../auth');
 const { requireAuth } = require('../middleware');
 const { createLimiter } = require('../ratelimit');
+const { WINDOW, userLimiter, limited, reserve, release } = require('../reauth');
+const { clientKey } = require('../../shared/proxy');
 const { audit } = require('../audit');
 const totp = require('../../shared/totp');
 const {
@@ -14,21 +16,7 @@ const {
 // Count FAILED attempts only (a successful login no longer eats into the budget), and
 // key on both IP and username so one IP can't hammer many accounts and many IPs can't
 // hammer one account. Behind Cloudflare, req.ip is the real client (trustProxy).
-const WINDOW = 15 * 60 * 1000;
 const ipLimiter = createLimiter({ max: 10, windowMs: WINDOW });
-const userLimiter = createLimiter({ max: 8, windowMs: WINDOW });
-
-function limited(reply, ...checks) {
-  const hit = checks.map((c) => c.limiter.check(c.key)).find((r) => !r.allowed);
-  if (!hit) return false;
-  reply.status(429).send({ error: 'Too many failed attempts. Please wait and try again.', retryAfter: hit.retryAfter });
-  return true;
-}
-
-// Count an attempt BEFORE the (slow, async) password check and take it back if it succeeds. Counting
-// only afterwards let a burst of parallel requests all pass the check before any failure was recorded.
-const reserve = (...checks) => checks.forEach((c) => c.limiter.fail(c.key));
-const release = (...checks) => checks.forEach((c) => c.limiter.undo(c.key));
 
 function setSessionCookie(req, reply, token) {
   reply.setCookie('session_token', token, {
@@ -92,7 +80,7 @@ module.exports = async function authRoutes(app) {
     if (!parsed.success) return reply.status(400).send({ error: 'Invalid request' });
     const { username, password } = parsed.data;
 
-    const ip = { limiter: ipLimiter, key: req.ip };
+    const ip = { limiter: ipLimiter, key: clientKey(req.ip) };
     const usr = { limiter: userLimiter, key: username.toLowerCase() };
     if (limited(reply, ip, usr)) return;
 
@@ -124,7 +112,7 @@ module.exports = async function authRoutes(app) {
     const user = getUser(userId);
     if (!user || !user.totp_enabled) return reply.status(401).send({ error: 'Login expired — please sign in again' });
 
-    const ip = { limiter: ipLimiter, key: req.ip };
+    const ip = { limiter: ipLimiter, key: clientKey(req.ip) };
     const usr = { limiter: userLimiter, key: user.username.toLowerCase() };
     if (limited(reply, ip, usr)) return;
 

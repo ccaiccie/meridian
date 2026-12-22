@@ -94,12 +94,14 @@ function requestOnce(url, { method = 'POST', body, headers = {}, form = false })
       method,
       headers: hdrs,
     }, (res) => {
+      clearTimeout(deadline);
       res.resume();
       if (res.statusCode >= 400) return reject(new HttpError(res.statusCode, parsed.hostname));
       resolve({ status: res.statusCode });
     });
-    req.setTimeout(10_000, () => req.destroy(new Error(`Timeout: ${parsed.hostname}`)));
-    req.on('error', reject);
+    // For the whole request: an idle timeout never fires on a server that trickles its answer
+    const deadline = setTimeout(() => req.destroy(new Error(`Timeout: ${parsed.hostname}`)), 10_000);
+    req.on('error', (err) => { clearTimeout(deadline); reject(err); });
     if (data != null) req.write(data);
     req.end();
   });

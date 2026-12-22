@@ -116,3 +116,16 @@ function publicHost(target) {
 }
 
 module.exports.publicHost = publicHost;
+
+// Addresses that say something about the internal network: hidden from the public dashboard and API
+const internal = new net.BlockList();
+for (const [a, bits] of [['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0', 16], ['127.0.0.0', 8], ['100.64.0.0', 10], ['169.254.0.0', 16]]) internal.addSubnet(a, bits, 'ipv4');
+for (const [a, bits] of [['fe80::', 10], ['fc00::', 7]]) internal.addSubnet(a, bits, 'ipv6');
+internal.addAddress('::1', 'ipv6');
+
+function isPrivate(ip) {
+  const v = net.isIP(ip || '');
+  return v !== 0 && internal.check(ip, v === 6 ? 'ipv6' : 'ipv4');
+}
+
+module.exports.isPrivate = isPrivate;

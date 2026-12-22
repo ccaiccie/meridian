@@ -5,12 +5,15 @@ const { getDb } = require('../../db/db');
 const { requireAuth } = require('../middleware');
 const { revokeSessions } = require('../auth');
 const { audit } = require('../audit');
+const { confirmPassword } = require('../reauth');
 const { CreateUserSchema, ChangePasswordSchema } = require('../../shared/schemas');
 
 const firstMessage = (err) => err.issues?.[0]?.message || 'Invalid request';
 
 module.exports = async function userRoutes(app) {
   const auth = { preHandler: requireAuth };
+
+  // Everything that changes an account also needs the caller's own password (current_password)
 
   // GET /api/admin/users
   app.get('/users', auth, async () => {
@@ -23,6 +26,7 @@ module.exports = async function userRoutes(app) {
   app.post('/users', auth, async (req, reply) => {
     const result = CreateUserSchema.safeParse(req.body);
     if (!result.success) return reply.status(400).send({ error: firstMessage(result.error) });
+    if (!(await confirmPassword(req, reply))) return;
 
     const { username, password } = result.data;
     const hash = await bcrypt.hash(password, 12);
@@ -43,6 +47,7 @@ module.exports = async function userRoutes(app) {
     const id = parseInt(req.params.id, 10);
     if (isNaN(id)) return reply.status(400).send({ error: 'Invalid id' });
     if (id === req.session.userId) return reply.status(400).send({ error: 'Cannot delete your own account' });
+    if (!(await confirmPassword(req, reply))) return;
 
     const db = getDb();
     const { n } = db.prepare('SELECT COUNT(*) AS n FROM admin_users').get();
@@ -65,6 +70,7 @@ module.exports = async function userRoutes(app) {
 
     const result = ChangePasswordSchema.safeParse(req.body);
     if (!result.success) return reply.status(400).send({ error: firstMessage(result.error) });
+    if (!(await confirmPassword(req, reply))) return;
 
     const hash = await bcrypt.hash(result.data.password, 12);
     const db = getDb();
@@ -80,6 +86,7 @@ module.exports = async function userRoutes(app) {
     const id = parseInt(req.params.id, 10);
     if (isNaN(id)) return reply.status(400).send({ error: 'Invalid id' });
     if (id === req.session.userId) return reply.status(400).send({ error: 'Use the two-factor settings to turn off your own 2FA' });
+    if (!(await confirmPassword(req, reply))) return;
 
     const info = getDb().prepare(
       'UPDATE admin_users SET totp_enabled = 0, totp_secret = NULL, totp_last_step = NULL, recovery_codes = NULL WHERE id = ?'

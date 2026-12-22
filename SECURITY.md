@@ -14,6 +14,9 @@ Meridian ships with sensible defaults, but a few things are yours to get right:
 - **The admin panel (`ADMIN_PORT`, default 3002) is plain HTTP and binds to `127.0.0.1` by default.**
   Never expose it directly to the internet. Reach it through a TLS-terminating tunnel/proxy, or set
   `ADMIN_HOST=0.0.0.0` only on a private network (LAN/Tailscale) behind a firewall.
+- **Through a Cloudflare Tunnel**, start from `examples/cloudflared-config.yml`: it publishes only the dashboard, and shows how
+  to put the admin panel behind Cloudflare Access so that `cloudflared` refuses anything that didn't pass it.
+- **Don't run everything as root.** Only traceroute needs extra rights; see *Running without root* in the README.
 - **Turn on two-factor authentication** (Settings → My account), especially if the admin panel is
   reachable through a tunnel.
 - **Behind a reverse proxy or Cloudflare Tunnel**, set `TRUST_CF_HEADERS=true` (proxy on the same

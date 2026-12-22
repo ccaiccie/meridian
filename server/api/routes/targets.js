@@ -4,14 +4,19 @@ const { getDb } = require('../../db/db');
 const { getStatus } = require('../../shared/constants');
 const { getTargetStates } = require('../../shared/status');
 const { publicTarget, publicHops, PUBLIC_TARGET_SQL } = require('../../shared/visibility');
-const { publicHost } = require('../../shared/hosts');
+const { publicHost, isPrivate } = require('../../shared/hosts');
 const maintenance = require('../../shared/maintenance');
 const { ResultsRangeSchema } = require('../../shared/schemas');
 const { buildResultsQuery } = require('../../shared/results');
 const { AGG_FAIL } = require('../../shared/sql');
 
-// Raw resolver/ping errors can name internal resolvers and addresses (incidents.js hides them too)
-const hideError = (r) => (r && r.error ? { ...r, error: 'Probe failed' } : r);
+// Raw resolver/ping errors can name internal resolvers and addresses (incidents.js hides them too), and a
+// public name can resolve to an internal address here, which traceroutes hide as well
+const publicResult = (r) => r && {
+  ...r,
+  error: r.error ? 'Probe failed' : r.error,
+  resolved_ip: isPrivate(r.resolved_ip) ? null : r.resolved_ip,
+};
 
 module.exports = async function targetRoutes(app) {
   // GET /api/v1/targets/:id
@@ -39,7 +44,7 @@ module.exports = async function targetRoutes(app) {
       status: latest
         ? getStatus(latest.packet_loss, latest.dns_success, target.probe_type, !!latest.error)
         : 'UNKNOWN',
-      latest: hideError(latest),
+      latest: publicResult(latest) ?? null,
       in_maintenance: overlay?.in_maintenance ?? false,
       maintenance_ends_at: overlay?.maintenance_ends_at ?? null,
       maintenance_name: overlay?.maintenance_name ?? null,
@@ -61,7 +66,7 @@ module.exports = async function targetRoutes(app) {
       return reply.status(404).send({ error: 'Not found' });
     }
 
-    return { range: rangeResult.data, data: buildResultsQuery(db, id, rangeResult.data).map(hideError) };
+    return { range: rangeResult.data, data: buildResultsQuery(db, id, rangeResult.data).map(publicResult) };
   });
 
   // GET /api/v1/targets/:id/uptime
