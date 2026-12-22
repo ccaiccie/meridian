@@ -300,6 +300,20 @@ test('routing page: carriers, direct peering and per-region split', async (t) =>
   assert.deepEqual(page.errors, []);
 });
 
+test('search boxes keep every letter on a slow device', async (t) => {
+  if (!guard(t)) return;
+  const page = await newPage();
+  const cpu = await page.context().newCDPSession(page);
+  for (const [url, label, ready] of [['/routing', 'Search paths', '.path-item'], [`/group/${ids.g}`, 'Filter targets', '.target-card']]) {
+    await cpu.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    await page.goto(P(url)); await page.waitForSelector(ready);
+    await cpu.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+    await page.getByLabel(label).pressSequentially('alpha 203.0.113.1', { delay: 30 });
+    assert.equal(await page.getByLabel(label).inputValue(), 'alpha 203.0.113.1', url);
+  }
+  assert.deepEqual(page.errors, []);
+});
+
 test('routing page: globe, filters and path details', async (t) => {
   if (!guard(t)) return;
   // Its own target, gone again afterwards: a trace with router names, Auckland to Los Angeles through Sydney
