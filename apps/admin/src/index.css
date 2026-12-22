@@ -348,6 +348,7 @@ a.tile:hover { filter: brightness(1.25); }
   .stack tbody tr:last-child { border-bottom: none; padding-bottom: 0; }
   .stack tr:hover td { background: none; }
   .stack td { padding: 2px 0; border: 0; max-width: none !important; }
+  .stack td.nowrap { white-space: normal; }
   .stack td[data-label] { position: relative; padding-left: 104px; min-height: 24px; overflow-wrap: anywhere; }
   .stack td[data-label]::before { content: attr(data-label); position: absolute; left: 0; color: var(--text-muted); font-size: 12px; font-family: var(--font); }
   .stack td[data-label]:empty { display: none; }

@@ -387,6 +387,8 @@ test('admin: no table hides anything off to the side, on a desktop, tablet or ph
     await page.goto(A(p)); await page.waitForLoadState('networkidle');
     for (const width of [1280, 1024, 900, 821, 820, 390]) {
       await page.setViewportSize({ width, height: 800 });
+      // People's fonts differ in width: leave room for a wider one
+      if (width === 390) await page.addStyleTag({ content: '.stack td { letter-spacing: 0.06em; }' });
       const over = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('.main, .table-wrap')].map((e) => e.scrollWidth - e.clientWidth).filter((n) => n > 1));
       assert.deepEqual(over, [], `${p} at ${width}px`);
     }
